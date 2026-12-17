@@ -60,6 +60,20 @@ router.get('/', requirePermission('projects', 'use'), async (req: AuthRequest, r
   }
 });
 
+// プロジェクト検索の企業選択肢。企業マスタ（companies use）が無くても選べるよう、id と name のみ返す。
+router.get('/company-options', requirePermission('projects', 'use'), async (_req: AuthRequest, res: Response) => {
+  try {
+    const companies = await prisma.company.findMany({
+      select: { id: true, name: true },
+      orderBy: { name: 'asc' },
+    });
+    res.json(companies);
+  } catch (e) {
+    console.error('projects.getCompanyOptions error:', e);
+    res.status(500).json({ error: '企業一覧の取得に失敗しました' });
+  }
+});
+
 // Get project
 router.get('/:id', requirePermission('projects', 'use'), requireProjectMember('id'), async (req: AuthRequest, res: Response) => {
   try {

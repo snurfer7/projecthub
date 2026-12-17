@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Search, X, ArrowUpDown } from 'lucide-react';
 import api from '../api/client';
-import { Company, IssueStatus, Tracker, SavedSearch } from '../types';
+import { IssueStatus, ProjectCompanyOption, Tracker, SavedSearch } from '../types';
 import { SELF_COMPANY_FILTER_VALUE, type ProjectFilterCriteria } from '../utils/projectFilter';
 import type { IssueFilterCriteria } from '../utils/issueFilter';
 import { UNASSIGNED_ASSIGNEE_VALUE } from '../utils/issueFilter';
@@ -21,7 +21,7 @@ import {
 
 interface ProjectListFilterPanelProps {
   viewMode: ProjectListViewMode;
-  companies: Company[];
+  companies: ProjectCompanyOption[];
   projectFilter: ProjectFilterCriteria;
   onProjectFilterChange: (patch: Partial<ProjectFilterCriteria>) => void;
   issueFilter: IssueFilterCriteria;

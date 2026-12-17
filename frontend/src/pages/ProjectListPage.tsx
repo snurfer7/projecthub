@@ -11,6 +11,7 @@ import {
   SavedSearch,
   PermissionMap,
   IssueMetaWorkflow,
+  ProjectCompanyOption,
 } from '../types';
 import Modal from '../components/Modal';
 import GanttChart from '../components/GanttChart';
@@ -100,6 +101,7 @@ export default function ProjectListPage() {
 
   const [projects, setProjects] = useState<Project[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
+  const [filterCompanies, setFilterCompanies] = useState<ProjectCompanyOption[]>([]);
 
   const [ganttIssues, setGanttIssues] = useState<Issue[]>([]);
   const [ganttProjects, setGanttProjects] = useState<Project[]>([]);
@@ -496,6 +498,10 @@ export default function ProjectListPage() {
     api.get('/companies').then((res) => setCompanies(res.data));
   };
 
+  const loadFilterCompanies = () => {
+    api.get<ProjectCompanyOption[]>('/projects/company-options').then((res) => setFilterCompanies(res.data));
+  };
+
   const loadGanttData = useCallback(() => {
     const gen = ++ganttLoadGenRef.current;
     const params = buildIssueListQueryParams({
@@ -607,6 +613,7 @@ export default function ProjectListPage() {
   useEffect(() => {
     loadProjects();
     loadCompanies();
+    loadFilterCompanies();
   }, []);
 
   useEffect(() => {
@@ -884,7 +891,7 @@ export default function ProjectListPage() {
 
       <ProjectListFilterPanel
         viewMode={viewMode}
-        companies={companies}
+        companies={filterCompanies}
         projectFilter={projectFilter}
         onProjectFilterChange={(patch) => {
           updateProjectFilter(patch);

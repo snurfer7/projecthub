@@ -122,6 +122,12 @@ export interface Company {
   wikiPages?: CompanyWikiPage[];
 }
 
+/** GET /projects/company-options — プロジェクト検索の企業選択肢 */
+export interface ProjectCompanyOption {
+  id: number;
+  name: string;
+}
+
 /** GET /companies?page=… のレスポンス */
 export interface PaginatedCompaniesResponse {
   items: Company[];

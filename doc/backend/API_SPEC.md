@@ -55,6 +55,7 @@ Base URL: `/api`（認証が必要なエンドポイントは `Authorization: Be
 | メソッド | パス | 概要 |
 |----------|------|------|
 | GET | `/` | プロジェクト一覧（所属メンバーのプロジェクトのみ）。権限: `projects` use |
+| GET | `/company-options` | プロジェクト検索の企業選択肢。権限: `projects` use（`companies` use は不要）。応答: `{ id, name }[]`（企業名昇順）。全企業の id と name のみで、拠点・連絡先など企業マスタの詳細は含まない |
 | GET | `/:id` | プロジェクト詳細（メンバー必須）。応答に `myPermissions` |
 | POST | `/` | プロジェクト作成。権限: `projects` input。Body: `name`・`identifier`（必須）、`description`・`companyId`・`locationId`・`contactId`・`parentId`・`dueDate`・`remarks`・`relatedCompanies`（任意）。`locationId` / `contactId` を指定する場合は `companyId` が必須で、いずれも当該企業配下であること（不一致時 400）。任意の **`sourceActivityId`**: 指定時は活動の存在確認のうえ、活動の `companyId` が作成プロジェクトの主企業または `relatedCompanies` のいずれかと一致することを検証（`companyId` 未指定なら活動の企業を主企業に採用）。`description` / `locationId` / `dueDate` が Body で未指定のときは活動の詳細・拠点・期限日を採用する。トランザクション内でプロジェクト作成と `ActivityProject` 紐づけを行う。紐づけに `companies.activities` input は不要 |
 | PUT | `/:id` | プロジェクト情報の更新。権限: `projects` use + ロール `projects.overview` input |
@@ -340,7 +341,7 @@ Base URL: `/api`（認証が必要なエンドポイントは `Authorization: Be
 }
 ```
 
-**全件時**（`page` 未指定）: `Company[]` の JSON 配列（従来どおり。ドロップダウン等用。`locations`, `contacts`, `_count` を含む）。
+**全件時**（`page` 未指定）: `Company[]` の JSON 配列（従来どおり。ドロップダウン等用。`locations`, `contacts`, `_count` を含む）。権限は `companies` use。プロジェクト一覧の企業フィルタはここを使わず `GET /api/projects/company-options` を使う。
 | POST | `/` | 会社作成。Body に任意の **`isSales`** / **`isPurchase`**（boolean）。未指定は false。field 権限 `companies.fields.transactionTypes` input が無い場合、これらのキーを送ると **403** |
 | PUT | `/:id` | 会社更新。Body に任意の **`isSales`** / **`isPurchase`**（boolean）。PUT は部分更新可。取引区分を変える場合は field 権限 `companies.fields.transactionTypes` input（未変化なら検証スキップ） |
 | DELETE | `/:id` | 会社削除 |

@@ -29,6 +29,7 @@
 ## エンドポイントとの対応
 
 - バックエンドの [API_SPEC.md](../backend/API_SPEC.md) を契約とする。パスは `client` の baseURL が `/api` のため、`api.get('auth/me')` は `GET /api/auth/me` に相当。
+- プロジェクト一覧の企業フィルタは `api.get('projects/company-options')` で `{ id, name }[]` を取得する。権限は `projects` use のみで、`companies` の use は不要。登録・編集モーダルの企業・拠点・担当者は従来どおり `api.get('companies')`（`companies` use。拠点・連絡先を含む全件配列）。
 - 企業一覧ページは `api.get('companies', { params: { page, pageSize, q, isSales, isPurchase } })` でページング応答（`items`, `total`, …）を取得する。`isSales` / `isPurchase` はフィルタ ON のとき `true` を付ける。ドロップダウン用など全件が必要な箇所は `page` なしで配列を取得する。登録・更新 Body に `isSales` / `isPurchase`（boolean）を含める（field 権限 `companies.fields.transactionTypes`）。
 - 連絡先一覧ページは `api.get('crm/contacts', { params: { page, pageSize, q } })` でページング応答を取得する。企業別の連絡先タブは `page` なしで `api.get('crm/contacts', { params: { companyId } })` を使用する（配列）。CSV 出力時は一覧と同じ `q` を付け、`pageSize=100` で一致する全ページを取得し、拠点の郵便番号・住所および所属企業の取引区分（`company.isSales` / `company.isPurchase`）を含む列を出力する。
 - 企業統合は `api.post('companies/' + sourceId + '/merge', { targetCompanyId })` のように POST `/companies/:id/merge` を呼ぶ（成功時は統合先の企業詳細へ遷移する）。契約は `API_SPEC.md` の当該エンドポイントを参照。
