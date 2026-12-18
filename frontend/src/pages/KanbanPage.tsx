@@ -9,11 +9,19 @@ import KanbanBoard from '../components/KanbanBoard';
 import IssueDetail from '../components/IssueDetail';
 import { useAuth } from '../hooks/useAuth';
 import { usePermissions } from '../hooks/usePermissions';
-import TicketSearchSection from '../components/TicketSearchSection';
+import IssueFormulaSearchPanel from '../components/IssueFormulaSearchPanel';
+import IssueListSortModal from '../components/IssueListSortModal';
 import { isLeafIssue } from '../utils/issueTree';
 import { isStatusAssignable, isStatusTransitionAllowed } from '../utils/issueWorkflow';
-import { matchesIssueFilter } from '../utils/issueFilter';
 import { buildIssueListQueryParams } from '../utils/issueListQueryParams';
+import {
+  DEFAULT_ISSUE_LIST_SORT,
+  type IssueListSort,
+} from '../utils/issueSort';
+import {
+  extractIssueFilterFromFormula,
+  filterIssuesByFormulaClient,
+} from '../utils/projectFilterFormula';
 import type { ProjectOutletContext } from './ProjectDetailPage';
 
 export default function KanbanPage() {
@@ -25,16 +33,9 @@ export default function KanbanPage() {
   const [issues, setIssues] = useState<Issue[]>([]);
   const [statuses, setStatuses] = useState<IssueStatus[]>([]);
   const [workflow, setWorkflow] = useState<IssueMetaWorkflow | undefined>();
-  const [filterTrackerIds, setFilterTrackerIds] = useState<(number | string)[]>([]);
-  const [filterStatusIds, setFilterStatusIds] = useState<(number | string)[]>([]);
-  const [filterAssignedToIds, setFilterAssignedToIds] = useState<(number | string)[]>([]);
-  const [filterAssignedToGroupIds, setFilterAssignedToGroupIds] = useState<(number | string)[]>([]);
-  const [filterAssignedToGroupMemberIds, setFilterAssignedToGroupMemberIds] = useState<(number | string)[]>([]);
-  const [dueDateStart, setDueDateStart] = useState('');
-  const [dueDateEnd, setDueDateEnd] = useState('');
-  const [scheduleDateStart, setScheduleDateStart] = useState('');
-  const [scheduleDateEnd, setScheduleDateEnd] = useState('');
-  const [includeUnscheduled, setIncludeUnscheduled] = useState(false);
+  const [issueFormula, setIssueFormula] = useState('');
+  const [issueSort, setIssueSort] = useState<IssueListSort[]>(() => [...DEFAULT_ISSUE_LIST_SORT]);
+  const [showIssueSortModal, setShowIssueSortModal] = useState(false);
   const [isNewIssueModalOpen, setIsNewIssueModalOpen] = useState(false);
   const [newIssueStatusId, setNewIssueStatusId] = useState<number | undefined>(undefined);
   const [copyFromIssueId, setCopyFromIssueId] = useState<number | null>(null);
@@ -43,14 +44,20 @@ export default function KanbanPage() {
   const [selectedIssueId, setSelectedIssueId] = useState<number | null>(null);
   const { user } = useAuth();
 
+  const issueFilter = useMemo(
+    () => extractIssueFilterFromFormula(issueFormula),
+    [issueFormula],
+  );
+
   const fetchData = useCallback(async () => {
     try {
       const params = buildIssueListQueryParams({
         projectId,
-        trackerIds: filterTrackerIds,
-        statusIds: filterStatusIds,
-        assignedToIds: filterAssignedToIds,
-        assignedToGroupIds: filterAssignedToGroupIds,
+        trackerIds: issueFilter.trackerIds,
+        statusIds: issueFilter.statusIds,
+        assignedToIds: issueFilter.assignedToIds,
+        assignedToGroupIds: issueFilter.assignedToGroupIds,
+        includeUnassigned: issueFilter.includeUnassigned,
       });
       const [issuesRes, metaRes] = await Promise.all([
         api.get('/issues', { params }),
@@ -63,42 +70,24 @@ export default function KanbanPage() {
     } catch (e) {
       console.error('Failed to fetch kanban data:', e);
     }
-  }, [projectId, filterTrackerIds, filterStatusIds, filterAssignedToIds, filterAssignedToGroupIds]);
+  }, [
+    projectId,
+    issueFilter.trackerIds,
+    issueFilter.statusIds,
+    issueFilter.assignedToIds,
+    issueFilter.assignedToGroupIds,
+    issueFilter.includeUnassigned,
+  ]);
 
   useEffect(() => {
     fetchData();
   }, [fetchData]);
 
   const leafIssues = useMemo(() => {
-    return issues.filter((issue) => {
-      if (!isLeafIssue(issue, issues)) return false;
-      // トラッカー／ステータス／担当者は API 側で絞り込み済み。期日・開始終了はクライアント
-      return matchesIssueFilter(issue, {
-        trackerIds: [],
-        statusIds: [],
-        assignedToIds: [],
-        assignedToGroupIds: [],
-        assignedToGroupMemberIds: [],
-        includeUnassigned: false,
-        dueDateStart,
-        dueDateEnd,
-        dueDateMode: 'direct',
-        dueDateRelative: '',
-        scheduleDateStart,
-        scheduleDateEnd,
-        scheduleDateMode: 'direct',
-        scheduleDateRelative: '',
-        includeUnscheduled,
-      });
-    });
-  }, [
-    issues,
-    dueDateStart,
-    dueDateEnd,
-    scheduleDateStart,
-    scheduleDateEnd,
-    includeUnscheduled,
-  ]);
+    return filterIssuesByFormulaClient(issues, issueFormula).filter((issue) =>
+      isLeafIssue(issue, issues),
+    );
+  }, [issues, issueFormula]);
 
   const handleDrop = async (issueId: number, targetStatusId: number) => {
     if (!canEditIssues) return;
@@ -163,19 +152,6 @@ export default function KanbanPage() {
     setSelectedIssueId(null);
   };
 
-  const resetTicketSearchFilter = useCallback(() => {
-    setFilterTrackerIds([]);
-    setFilterStatusIds([]);
-    setFilterAssignedToIds([]);
-    setFilterAssignedToGroupIds([]);
-    setFilterAssignedToGroupMemberIds([]);
-    setDueDateStart('');
-    setDueDateEnd('');
-    setScheduleDateStart('');
-    setScheduleDateEnd('');
-    setIncludeUnscheduled(false);
-  }, []);
-
   return (
     <div className="flex flex-col h-[calc(100vh-64px)] overflow-hidden">
       <div className="px-6 pb-3 flex-shrink-0">
@@ -191,29 +167,11 @@ export default function KanbanPage() {
           </button>
           )}
         </div>
-        <TicketSearchSection
-          filterTrackerIds={filterTrackerIds}
-          onFilterTrackerIdsChange={setFilterTrackerIds}
-          filterStatusIds={filterStatusIds}
-          onFilterStatusIdsChange={setFilterStatusIds}
-          filterAssignedToIds={filterAssignedToIds}
-          onFilterAssignedToIdsChange={setFilterAssignedToIds}
-          filterAssignedToGroupIds={filterAssignedToGroupIds}
-          onFilterAssignedToGroupIdsChange={setFilterAssignedToGroupIds}
-          filterAssignedToGroupMemberIds={filterAssignedToGroupMemberIds}
-          onFilterAssignedToGroupMemberIdsChange={setFilterAssignedToGroupMemberIds}
-          dueDateStart={dueDateStart}
-          onDueDateStartChange={setDueDateStart}
-          dueDateEnd={dueDateEnd}
-          onDueDateEndChange={setDueDateEnd}
-          scheduleDateStart={scheduleDateStart}
-          onScheduleDateStartChange={setScheduleDateStart}
-          scheduleDateEnd={scheduleDateEnd}
-          onScheduleDateEndChange={setScheduleDateEnd}
-          includeUnscheduled={includeUnscheduled}
-          onIncludeUnscheduledChange={setIncludeUnscheduled}
-          onResetFilter={resetTicketSearchFilter}
+        <IssueFormulaSearchPanel
+          formula={issueFormula}
+          onFormulaChange={setIssueFormula}
           issueCount={leafIssues.length}
+          onIssueSortClick={() => setShowIssueSortModal(true)}
         />
       </div>
 
@@ -227,6 +185,7 @@ export default function KanbanPage() {
         canDrag={canEditIssues}
         canDropToStatus={canDropToStatus}
         canCreateInStatus={canCreateInStatus}
+        issueSort={issueSort}
       />
 
       <IssueFormModal
@@ -291,6 +250,16 @@ export default function KanbanPage() {
           }}
         />
       )}
+
+      <IssueListSortModal
+        isOpen={showIssueSortModal}
+        onClose={() => setShowIssueSortModal(false)}
+        value={issueSort}
+        onApply={(sort) => {
+          setIssueSort(sort);
+          setShowIssueSortModal(false);
+        }}
+      />
     </div>
   );
 }

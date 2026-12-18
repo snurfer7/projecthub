@@ -261,10 +261,12 @@ function formatValueLabels(
 interface ProjectFilterFormulaEditorProps {
   value: string;
   onChange: (next: string) => void;
-  companies: ProjectCompanyOption[];
+  companies?: ProjectCompanyOption[];
   memberOptions: ComboboxOption[];
   trackers: Tracker[];
   issueStatuses: IssueStatus[];
+  /** プロジェクト項目セクションを出すか（プロジェクト詳細では false） */
+  showProjectFields?: boolean;
   /** チケット項目セクションを出すか（一覧表示では false） */
   showIssueFields?: boolean;
 }
@@ -344,10 +346,11 @@ function FieldSection({
 export default function ProjectFilterFormulaEditor({
   value,
   onChange,
-  companies,
+  companies = [],
   memberOptions,
   trackers,
   issueStatuses,
+  showProjectFields = true,
   showIssueFields = true,
 }: ProjectFilterFormulaEditorProps) {
   const [dragOver, setDragOver] = useState(false);
@@ -734,7 +737,9 @@ export default function ProjectFilterFormulaEditor({
   return (
     <div className="space-y-2 w-full min-w-0">
       <div className="flex flex-wrap items-start gap-2">
-        <FieldSection title="プロジェクト" scope="project" onInsertField={insertField} />
+        {showProjectFields && (
+          <FieldSection title="プロジェクト" scope="project" onInsertField={insertField} />
+        )}
         {showIssueFields && (
           <FieldSection title="チケット" scope="issue" onInsertField={insertField} />
         )}

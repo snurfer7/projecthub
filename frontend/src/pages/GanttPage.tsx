@@ -3,9 +3,22 @@ import { useParams } from 'react-router-dom';
 import api from '../api/client';
 import { Issue, Project } from '../types';
 import GanttChart from '../components/GanttChart';
-import TicketSearchSection from '../components/TicketSearchSection';
-import { filterIssues } from '../utils/issueFilter';
+import IssueFormulaSearchPanel from '../components/IssueFormulaSearchPanel';
+import IssueListSortModal from '../components/IssueListSortModal';
+import type { DateRangeSpecifyValue } from '../components/DateRangeSpecify';
 import { buildIssueListQueryParams } from '../utils/issueListQueryParams';
+import {
+  defaultGanttDisplayDate,
+  effectiveDateRange,
+} from '../utils/dateRangeSpecify';
+import {
+  DEFAULT_ISSUE_LIST_SORT,
+  type IssueListSort,
+} from '../utils/issueSort';
+import {
+  extractIssueFilterFromFormula,
+  filterIssuesByFormulaClient,
+} from '../utils/projectFilterFormula';
 
 type ZoomLevel = 'day' | 'month' | 'year';
 
@@ -15,24 +28,30 @@ export default function GanttPage() {
   const [project, setProject] = useState<Project | null>(null);
   const [systemSettings, setSystemSettings] = useState<any>(null);
   const [zoom, setZoom] = useState<ZoomLevel>('day');
-  const [startValue, setStartValue] = useState('');
-  const [endValue, setEndValue] = useState('');
-  const [filterTrackerIds, setFilterTrackerIds] = useState<(number | string)[]>([]);
-  const [filterStatusIds, setFilterStatusIds] = useState<(number | string)[]>([]);
-  const [filterAssignedToIds, setFilterAssignedToIds] = useState<(number | string)[]>([]);
-  const [filterAssignedToGroupIds, setFilterAssignedToGroupIds] = useState<(number | string)[]>([]);
-  const [filterAssignedToGroupMemberIds, setFilterAssignedToGroupMemberIds] = useState<(number | string)[]>([]);
-  const [scheduleDateStart, setScheduleDateStart] = useState('');
-  const [scheduleDateEnd, setScheduleDateEnd] = useState('');
-  const [includeUnscheduled, setIncludeUnscheduled] = useState(false);
+  const [ganttDate, setGanttDate] = useState<DateRangeSpecifyValue>(() => defaultGanttDisplayDate());
+  const [issueFormula, setIssueFormula] = useState('');
+  const [issueSort, setIssueSort] = useState<IssueListSort[]>(() => [...DEFAULT_ISSUE_LIST_SORT]);
+  const [showIssueSortModal, setShowIssueSortModal] = useState(false);
   const [collapsedProjects, setCollapsedProjects] = useState<Set<number>>(new Set());
+
+  const issueFilter = useMemo(
+    () => extractIssueFilterFromFormula(issueFormula),
+    [issueFormula],
+  );
+
+  const effectiveGanttRange = useMemo(
+    () =>
+      effectiveDateRange(ganttDate.mode, ganttDate.relative, ganttDate.start, ganttDate.end),
+    [ganttDate],
+  );
 
   const loadIssues = useCallback(() => {
     const params = buildIssueListQueryParams({
-      trackerIds: filterTrackerIds,
-      statusIds: filterStatusIds,
-      assignedToIds: filterAssignedToIds,
-      assignedToGroupIds: filterAssignedToGroupIds,
+      trackerIds: issueFilter.trackerIds,
+      statusIds: issueFilter.statusIds,
+      assignedToIds: issueFilter.assignedToIds,
+      assignedToGroupIds: issueFilter.assignedToGroupIds,
+      includeUnassigned: issueFilter.includeUnassigned,
     });
     api.get(`/gantt/project/${projectId}`, { params }).then((res) => {
       setProject(res.data.project);
@@ -44,7 +63,14 @@ export default function GanttPage() {
     api.get('/settings/calendar').then((res) => {
       setSystemSettings(res.data);
     }).catch(() => {});
-  }, [projectId, filterTrackerIds, filterStatusIds, filterAssignedToIds, filterAssignedToGroupIds]);
+  }, [
+    projectId,
+    issueFilter.trackerIds,
+    issueFilter.statusIds,
+    issueFilter.assignedToIds,
+    issueFilter.assignedToGroupIds,
+    issueFilter.includeUnassigned,
+  ]);
 
   useEffect(() => { loadIssues(); }, [loadIssues]);
 
@@ -64,73 +90,25 @@ export default function GanttPage() {
   }, [loadIssues]);
 
   const scheduleFilteredIssues = useMemo(
-    () =>
-      filterIssues(issues, {
-        trackerIds: [],
-        statusIds: [],
-        assignedToIds: [],
-        assignedToGroupIds: [],
-        assignedToGroupMemberIds: [],
-        includeUnassigned: false,
-        dueDateStart: '',
-        dueDateEnd: '',
-        dueDateMode: 'direct',
-        dueDateRelative: '',
-        scheduleDateStart,
-        scheduleDateEnd,
-        scheduleDateMode: 'direct',
-        scheduleDateRelative: '',
-        includeUnscheduled,
-      }),
-    [issues, scheduleDateStart, scheduleDateEnd, includeUnscheduled],
+    () => filterIssuesByFormulaClient(issues, issueFormula),
+    [issues, issueFormula],
   );
-
-  const resetTicketSearchFilter = useCallback(() => {
-    setFilterTrackerIds([]);
-    setFilterStatusIds([]);
-    setFilterAssignedToIds([]);
-    setFilterAssignedToGroupIds([]);
-    setFilterAssignedToGroupMemberIds([]);
-    setScheduleDateStart('');
-    setScheduleDateEnd('');
-    setIncludeUnscheduled(false);
-    setStartValue('');
-    setEndValue('');
-  }, []);
 
   return (
     <div>
       <div className="flex items-center justify-between mb-6">
         <h2 className="text-lg font-semibold text-slate-700">ガントチャート</h2>
       </div>
-      <div className="flex gap-3 mb-4 items-center">
-        <div className="flex-1">
-          <TicketSearchSection
-            zoom={zoom}
-            startValue={startValue}
-            onStartValueChange={setStartValue}
-            endValue={endValue}
-            onEndValueChange={setEndValue}
-            filterTrackerIds={filterTrackerIds}
-            onFilterTrackerIdsChange={setFilterTrackerIds}
-            filterStatusIds={filterStatusIds}
-            onFilterStatusIdsChange={setFilterStatusIds}
-            filterAssignedToIds={filterAssignedToIds}
-            onFilterAssignedToIdsChange={setFilterAssignedToIds}
-            filterAssignedToGroupIds={filterAssignedToGroupIds}
-            onFilterAssignedToGroupIdsChange={setFilterAssignedToGroupIds}
-            filterAssignedToGroupMemberIds={filterAssignedToGroupMemberIds}
-            onFilterAssignedToGroupMemberIdsChange={setFilterAssignedToGroupMemberIds}
-            scheduleDateStart={scheduleDateStart}
-            onScheduleDateStartChange={setScheduleDateStart}
-            scheduleDateEnd={scheduleDateEnd}
-            onScheduleDateEndChange={setScheduleDateEnd}
-            includeUnscheduled={includeUnscheduled}
-            onIncludeUnscheduledChange={setIncludeUnscheduled}
-            onResetFilter={resetTicketSearchFilter}
-            issueCount={scheduleFilteredIssues.length}
-          />
-        </div>
+      <div className="mb-4">
+        <IssueFormulaSearchPanel
+          formula={issueFormula}
+          onFormulaChange={setIssueFormula}
+          issueCount={scheduleFilteredIssues.length}
+          onIssueSortClick={() => setShowIssueSortModal(true)}
+          ganttDate={ganttDate}
+          onGanttDateChange={setGanttDate}
+          onResetGanttDate={() => setGanttDate(defaultGanttDisplayDate())}
+        />
       </div>
       <GanttChart
         issues={scheduleFilteredIssues}
@@ -142,10 +120,21 @@ export default function GanttPage() {
         onRelationCreated={handleCreateRelation}
         zoom={zoom}
         onZoomChange={setZoom}
-        startValue={startValue}
-        onStartValueChange={setStartValue}
-        endValue={endValue}
-        onEndValueChange={setEndValue}
+        issueSort={issueSort}
+        startValue={effectiveGanttRange.start}
+        onStartValueChange={(v) => {
+          setGanttDate((prev) => {
+            if (prev.start === v) return prev;
+            return { ...prev, mode: 'direct', relative: '', start: v };
+          });
+        }}
+        endValue={effectiveGanttRange.end}
+        onEndValueChange={(v) => {
+          setGanttDate((prev) => {
+            if (prev.end === v) return prev;
+            return { ...prev, mode: 'direct', relative: '', end: v };
+          });
+        }}
         filterTrackerIds={[]}
         filterStatusIds={[]}
         filterAssignedToIds={[]}
@@ -153,6 +142,16 @@ export default function GanttPage() {
         filterAssignedToGroupMemberIds={[]}
         collapsedProjects={collapsedProjects}
         onCollapsedProjectsChange={setCollapsedProjects}
+      />
+
+      <IssueListSortModal
+        isOpen={showIssueSortModal}
+        onClose={() => setShowIssueSortModal(false)}
+        value={issueSort}
+        onApply={(sort) => {
+          setIssueSort(sort);
+          setShowIssueSortModal(false);
+        }}
       />
     </div>
   );

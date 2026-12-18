@@ -2,17 +2,27 @@ import { useState, useEffect, useMemo } from 'react';
 import { useParams, useOutletContext } from 'react-router-dom';
 import { Pencil, Trash2, Users, ChevronRight, ChevronDown } from 'lucide-react';
 import api from '../api/client';
-import { Issue, IssueMetaOptions, PermissionMap } from '../types';
+import { Issue, PermissionMap } from '../types';
 import { IssueFormModal } from '../components/IssueForm';
 import ConfirmationModal from '../components/ConfirmationModal';
 import IssueDetailModal from '../components/IssueDetailModal';
+import IssueFormulaSearchPanel from '../components/IssueFormulaSearchPanel';
+import IssueListSortModal from '../components/IssueListSortModal';
 import { usePermissions } from '../hooks/usePermissions';
 import { useAuth } from '../hooks/useAuth';
 import PermissionGate from '../components/PermissionGate';
-import Combobox from '../components/Combobox';
 import type { ProjectOutletContext } from './ProjectDetailPage';
 import { issueAssigneeUsers } from '../utils/issueAssignees';
 import { buildIssueListQueryParams } from '../utils/issueListQueryParams';
+import {
+  DEFAULT_ISSUE_LIST_SORT,
+  sortSiblingIssues,
+  type IssueListSort,
+} from '../utils/issueSort';
+import {
+  extractIssueFilterFromFormula,
+  filterIssuesByFormulaClient,
+} from '../utils/projectFilterFormula';
 
 type TreeDisplayRow = {
   issue: Issue;
@@ -20,7 +30,11 @@ type TreeDisplayRow = {
   hasChildren: boolean;
 };
 
-function buildTreeDisplayRows(issues: Issue[], collapsedIds: Set<number>): TreeDisplayRow[] {
+function buildTreeDisplayRows(
+  issues: Issue[],
+  collapsedIds: Set<number>,
+  issueSort?: IssueListSort[],
+): TreeDisplayRow[] {
   const byId = new Map(issues.map((i) => [i.id, i]));
   const childrenMap = new Map<number, Issue[]>();
   for (const issue of issues) {
@@ -30,12 +44,13 @@ function buildTreeDisplayRows(issues: Issue[], collapsedIds: Set<number>): TreeD
       childrenMap.set(issue.parentId, list);
     }
   }
-  for (const [, list] of childrenMap) {
-    list.sort((a, b) => a.id - b.id);
+  for (const [parentId, list] of childrenMap) {
+    childrenMap.set(parentId, sortSiblingIssues(list, issueSort));
   }
-  const roots = issues
-    .filter((i) => i.parentId == null || !byId.has(i.parentId))
-    .sort((a, b) => a.id - b.id);
+  const roots = sortSiblingIssues(
+    issues.filter((i) => i.parentId == null || !byId.has(i.parentId)),
+    issueSort,
+  );
 
   const result: TreeDisplayRow[] = [];
   const visited = new Set<number>();
@@ -79,9 +94,9 @@ export default function IssueListPage() {
   const projectPermissions: PermissionMap = outlet?.myPermissions ?? {};
   const { canInput } = usePermissions(projectPermissions);
   const [issues, setIssues] = useState<Issue[]>([]);
-  const [meta, setMeta] = useState<IssueMetaOptions | null>(null);
-  const [filterStatusIds, setFilterStatusIds] = useState<(string | number)[]>([]);
-  const [filterTrackerIds, setFilterTrackerIds] = useState<(string | number)[]>([]);
+  const [issueFormula, setIssueFormula] = useState('');
+  const [issueSort, setIssueSort] = useState<IssueListSort[]>(() => [...DEFAULT_ISSUE_LIST_SORT]);
+  const [showIssueSortModal, setShowIssueSortModal] = useState(false);
   const [collapsedIds, setCollapsedIds] = useState<Set<number>>(() => new Set());
   const [editingIssueId, setEditingIssueId] = useState<string | null>(null);
   const [selectedIssueId, setSelectedIssueId] = useState<string | null>(null);
@@ -89,26 +104,42 @@ export default function IssueListPage() {
   const [copyFromIssueId, setCopyFromIssueId] = useState<string | null>(null);
   const [deletingIssueId, setDeletingIssueId] = useState<number | null>(null);
 
+  const issueFilter = useMemo(
+    () => extractIssueFilterFromFormula(issueFormula),
+    [issueFormula],
+  );
+
   const fetchIssues = () => {
     const params = buildIssueListQueryParams({
       projectId,
-      statusIds: filterStatusIds,
-      trackerIds: filterTrackerIds,
+      statusIds: issueFilter.statusIds,
+      trackerIds: issueFilter.trackerIds,
+      assignedToIds: issueFilter.assignedToIds,
+      assignedToGroupIds: issueFilter.assignedToGroupIds,
+      includeUnassigned: issueFilter.includeUnassigned,
     });
     api.get('/issues', { params }).then((res) => setIssues(res.data));
   };
 
   useEffect(() => {
-    api.get('/issues/meta/options').then((res) => setMeta(res.data));
-  }, []);
-
-  useEffect(() => {
     fetchIssues();
-  }, [projectId, filterStatusIds, filterTrackerIds]);
+  }, [
+    projectId,
+    issueFilter.statusIds,
+    issueFilter.trackerIds,
+    issueFilter.assignedToIds,
+    issueFilter.assignedToGroupIds,
+    issueFilter.includeUnassigned,
+  ]);
+
+  const filteredIssues = useMemo(
+    () => filterIssuesByFormulaClient(issues, issueFormula),
+    [issues, issueFormula],
+  );
 
   const displayRows = useMemo(
-    () => buildTreeDisplayRows(issues, collapsedIds),
-    [issues, collapsedIds]
+    () => buildTreeDisplayRows(filteredIssues, collapsedIds, issueSort),
+    [filteredIssues, collapsedIds, issueSort]
   );
 
   const toggleCollapse = (id: number) => {
@@ -154,29 +185,13 @@ export default function IssueListPage() {
           </PermissionGate>
         </div>
 
-        <div className="bg-white rounded-lg shadow p-4 mb-6 flex gap-4">
-          <div className="w-[13.5rem]">
-            <Combobox
-              label="ステータス"
-              options={(meta?.statuses || []).map((s) => ({ value: String(s.id), label: s.name }))}
-              value={filterStatusIds}
-              onChange={setFilterStatusIds}
-              placeholder="全ステータス"
-              isMulti={true}
-              size="small"
-            />
-          </div>
-          <div className="w-[13.5rem]">
-            <Combobox
-              label="トラッカー"
-              options={(meta?.trackers || []).map((t) => ({ value: String(t.id), label: t.name }))}
-              value={filterTrackerIds}
-              onChange={setFilterTrackerIds}
-              placeholder="全トラッカー"
-              isMulti={true}
-              size="small"
-            />
-          </div>
+        <div className="mb-6">
+          <IssueFormulaSearchPanel
+            formula={issueFormula}
+            onFormulaChange={setIssueFormula}
+            issueCount={filteredIssues.length}
+            onIssueSortClick={() => setShowIssueSortModal(true)}
+          />
         </div>
 
         <div className="bg-white rounded-lg shadow overflow-hidden">
@@ -366,6 +381,15 @@ export default function IssueListPage() {
           onConfirm={() => deletingIssueId && handleDelete(deletingIssueId)}
           onCancel={() => setDeletingIssueId(null)}
           variant="danger"
+        />
+        <IssueListSortModal
+          isOpen={showIssueSortModal}
+          onClose={() => setShowIssueSortModal(false)}
+          value={issueSort}
+          onApply={(sort) => {
+            setIssueSort(sort);
+            setShowIssueSortModal(false);
+          }}
         />
       </div>
     </>
