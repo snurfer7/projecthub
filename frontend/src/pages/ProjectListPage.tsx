@@ -74,11 +74,12 @@ import {
 import type { DateRangeSpecifyValue } from '../components/DateRangeSpecify';
 import { splitTimeRecordFilterSelection } from '../utils/timeRecordFilter';
 import { getProjectStatusBadgeClass, getProjectStatusLabel } from '../utils/projectStatus';
+import { parseProjectsViewParam } from '../utils/landingPage';
 
 export default function ProjectListPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialViewMode = searchParams.get('view') === 'gantt' ? 'gantt' : undefined;
+  const initialViewMode = parseProjectsViewParam(searchParams.get('view'));
   const {
     viewMode,
     setViewMode,
@@ -102,8 +103,9 @@ export default function ProjectListPage() {
   } = useProjectListFilters(initialViewMode);
 
   useEffect(() => {
-    if (searchParams.get('view') !== 'gantt') return;
-    setViewMode('gantt');
+    const view = parseProjectsViewParam(searchParams.get('view'));
+    if (!view) return;
+    setViewMode(view);
     const next = new URLSearchParams(searchParams);
     next.delete('view');
     setSearchParams(next, { replace: true });
@@ -154,6 +156,8 @@ export default function ProjectListPage() {
   const timeDefaultsUserIdRef = useRef<number | null>(null);
   const timeIssueFilterKeyRef = useRef('');
   const timeEntryFilterKeyRef = useRef('');
+  /** 時間タブでチケット一式を取得済みか（entriesOnly の可否判定） */
+  const timeTreeIssuesReadyRef = useRef(false);
 
   const applyTimeViewDefaults = useCallback(() => {
     if (!user) return;
@@ -340,6 +344,11 @@ export default function ProjectListPage() {
   const savedSearchRequestGenRef = useRef(0);
   /** ビュー切替時のリセット〜デフォルト適用が終わるまでチケット取得を抑止する */
   const [filterBootstrapReady, setFilterBootstrapReady] = useState(false);
+  /**
+   * viewMode 切替の同一レンダーでは filterBootstrapReady が前ビューの true のまま残る。
+   * その間の時間タブ先走り取得（keys 記録 → 本取得スキップ / entriesOnly のみ）を防ぐ同期ゲート。
+   */
+  const filterBootstrapGateRef = useRef(false);
   const filterBootstrapGenRef = useRef(0);
   /** ガント／カンバン／時間の取得応答の世代（古い応答を破棄） */
   const ganttLoadGenRef = useRef(0);
@@ -395,11 +404,15 @@ export default function ProjectListPage() {
     if (prevViewModeForSavedRef.current === viewMode) return;
     prevViewModeForSavedRef.current = viewMode;
     const bootstrapGen = ++filterBootstrapGenRef.current;
+    filterBootstrapGateRef.current = false;
     setFilterBootstrapReady(false);
     // 切替中に飛んでいた取得の応答を破棄し、直前ビューのチケット表示を残さない
     ganttLoadGenRef.current += 1;
     kanbanLoadGenRef.current += 1;
     timeLoadGenRef.current += 1;
+    timeIssueFilterKeyRef.current = '';
+    timeEntryFilterKeyRef.current = '';
+    timeTreeIssuesReadyRef.current = false;
     setGanttIssues([]);
     setGanttProjects([]);
     setKanbanIssues([]);
@@ -412,6 +425,7 @@ export default function ProjectListPage() {
     void (async () => {
       await applyDefaultSavedSearch(viewMode);
       if (bootstrapGen !== filterBootstrapGenRef.current) return;
+      filterBootstrapGateRef.current = true;
       setFilterBootstrapReady(true);
     })();
   }, [viewMode, resetProjectFilter, resetIssueFilter, applyDefaultSavedSearch]);
@@ -555,7 +569,7 @@ export default function ProjectListPage() {
       const gen = ++timeLoadGenRef.current;
       const entryParams = buildTimeTreeEntryParams();
 
-      if (opts?.entriesOnly) {
+      if (opts?.entriesOnly && timeTreeIssuesReadyRef.current) {
         return api
           .get('/time-tree', { params: { ...entryParams, include: 'entries' } })
           .then((res) => {
@@ -580,6 +594,7 @@ export default function ProjectListPage() {
         setTimeStatuses(res.data.statuses ?? []);
         setTimePermByProject(res.data.permissionsByProjectId ?? {});
         setTimeWorkflowByProject(res.data.workflowByProjectId ?? {});
+        timeTreeIssuesReadyRef.current = true;
       });
     },
     [
@@ -599,7 +614,8 @@ export default function ProjectListPage() {
   }, []);
 
   useEffect(() => {
-    if (!filterBootstrapReady) return;
+    // state の ready に加え同期ゲートを見る（切替直後の先走り取得防止）
+    if (!filterBootstrapReady || !filterBootstrapGateRef.current) return;
     if (viewMode === 'gantt') loadGanttData();
     if (viewMode === 'kanban') loadKanbanData();
     if (viewMode !== 'time') {

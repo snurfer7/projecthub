@@ -15,7 +15,7 @@
 
 | パス | 動作 |
 |------|------|
-| `/` | `user.landingPage` に応じて `/home` \| `/projects`（または従来値 `gantt` の場合は `/projects?view=gantt`）\| `/companies` にリダイレクト |
+| `/` | `user.landingPage` に応じて `/home` \| `/projects`（`projects`＝一覧。`gantt` / `kanban` / `time` は `/projects?view=...`）\| `/companies` にリダイレクト。`?view=` は ProjectListPage が読み取り後に除去し、対応する表示モードへ切替 |
 
 ### 主要画面
 
@@ -42,7 +42,7 @@
 | `/companies/:id` | CompanyDetailPage | 会社詳細。クエリ `tab` に加え、`activity=<活動ID>` で活動履歴タブ内の該当行を強調、`comment=<コメントID>` でコメントタブを開き該当コメントを強調。概要タブの基本情報では、編集の左に「統合」操作（統合先企業を選ぶモーダル → API で統合元の全関連データの企業 ID を統合先へ付け替え、統合元レコード削除）がある。基本情報に**取引区分**（売上先／仕入先。両方可）を表示する。登録・編集モーダルでは取引区分をトグルグループ（売上 / 仕入 / 売上・仕入。新規・未設定は売上）で設定（field 権限 `companies.fields.transactionTypes` canInput。権限なし時は disabled）。**連絡先**タブの一覧には名前・拠点・所属・役職・電話・メール・**備考**・アクションを表示する。商談・活動履歴の**自社担当者**はプロジェクト一覧の担当者と同様、**グループ階層ツリー**見出しの下にユーザーを並べた一覧から選択する（見出しは選択不可。未所属ユーザーは「未所属」の下）。活動履歴では**拠点**（当該企業の `locations`）を登録でき、field 権限 `companies.activities.fields.location` canInput で編集制御。**活動履歴**タブでは、`projects` の canUse と canInput の両方があるとき各活動から「プロジェクトを作成」でき、件名・説明・期限・企業・拠点・先方担当者をプリフィルした登録モーダルを開く（識別子は自動生成。親プロジェクトは手動選択）。送信は `POST /api/projects`（`sourceActivityId` 付き）で作成と同時に元活動へ紐づく。商談・活動種別はプロジェクト項目に引き継がない（商談がある場合はモーダルに参照表示のみ） |
 | `/associations` | AssociationsPage | 団体マスタ |
 | `/legal-entity-statuses` | LegalEntityStatusesPage | 法人区分マスタ |
-| `/settings` | SettingsPage | 設定（パスワード・ランディング・メニュー表示・**認証方式**・**Microsoft アカウント連携**・**通知**）。表示: `settings` canUse。認証方式: `settings.fields.authMethod` canInput。Microsoft 連携: `settings.fields.microsoftAccount` canInput。通知の配信先・イベント種別は `settings` canUse で編集可（個別 field 権限は無い）。イベント種別は対応機能の canUse が無いグループを非表示（チケット・プロジェクト=`projects`、商談=`companies.deals` または `deals`、活動=`companies.activities`）。`authMethod === 'sso'` のときはパスワード変更 UI を非表示。`user.status === 'pending'` の場合は遷移不可 |
+| `/settings` | SettingsPage | 設定（パスワード・**ヘッダーメニュー・遷移先**・**認証方式**・**Microsoft アカウント連携**・**通知**）。表示: `settings` canUse。認証方式: `settings.fields.authMethod` canInput。Microsoft 連携: `settings.fields.microsoftAccount` canInput。通知の配信先・イベント種別は `settings` canUse で編集可（個別 field 権限は無い）。イベント種別は対応機能の canUse が無いグループを非表示（チケット・プロジェクト=`projects`、商談=`companies.deals` または `deals`、活動=`companies.activities`）。`authMethod === 'sso'` のときはパスワード変更 UI を非表示。`user.status === 'pending'` の場合は遷移不可。**ヘッダーメニュー・遷移先**は同一セクション: メニュー表示（プロジェクト／企業）のチェックに応じ、ログイン後遷移先（ホーム／プロジェクト／企業）をラジオのリストで選択。プロジェクト選択時は一覧／ガントチャート／カンバン／時間も選択可能（`landingPage`=`projects`/`gantt`/`kanban`/`time`）。非表示にしたメニューに対応する遷移先は選択不可（選択中ならホームへ戻す）。保存はメニュー表示と遷移先をまとめて更新 |
 | `/admin` | AdminPage | 管理（ユーザー・トラッカー・ステータス・優先度・グループ・**権限設定**・ロール・会社・法人区分・団体・**メール設定**（SES / SMTP・テスト送信）・時間設定・**休日設定**・**通知設定**等） |
 
 ### その他

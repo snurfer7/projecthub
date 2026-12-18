@@ -283,11 +283,34 @@ router.put('/password', authenticateToken, async (req: AuthRequest, res: Respons
   }
 });
 
+const PROJECT_LANDING_PAGES = ['projects', 'gantt', 'kanban', 'time'];
+const VALID_LANDING_PAGES = ['home', ...PROJECT_LANDING_PAGES, 'companies'];
+
+function isProjectsLanding(landingPage: string): boolean {
+  return PROJECT_LANDING_PAGES.includes(landingPage);
+}
+
 router.put('/landing-page', authenticateToken, async (req: AuthRequest, res: Response) => {
   try {
     const { landingPage } = req.body;
-    if (!['home', 'projects', 'companies'].includes(landingPage)) {
+    if (!VALID_LANDING_PAGES.includes(landingPage)) {
       res.status(400).json({ error: '無効な遷移先です' });
+      return;
+    }
+    const current = await prisma.user.findUnique({
+      where: { id: req.userId },
+      select: { showProjectsMenu: true, showCompanyMenu: true },
+    });
+    if (!current) {
+      res.status(404).json({ error: 'ユーザーが見つかりません' });
+      return;
+    }
+    if (isProjectsLanding(landingPage) && !current.showProjectsMenu) {
+      res.status(400).json({ error: 'プロジェクトメニューが非表示のため遷移先に設定できません' });
+      return;
+    }
+    if (landingPage === 'companies' && !current.showCompanyMenu) {
+      res.status(400).json({ error: '企業メニューが非表示のため遷移先に設定できません' });
       return;
     }
     await prisma.user.update({
@@ -304,13 +327,31 @@ router.put('/landing-page', authenticateToken, async (req: AuthRequest, res: Res
 router.put('/menu-settings', authenticateToken, async (req: AuthRequest, res: Response) => {
   try {
     const { showProjectsMenu, showGanttMenu, showCompanyMenu, showAdminMenu } = req.body;
+    const current = await prisma.user.findUnique({
+      where: { id: req.userId },
+      select: { landingPage: true, showProjectsMenu: true, showCompanyMenu: true },
+    });
+    if (!current) {
+      res.status(404).json({ error: 'ユーザーが見つかりません' });
+      return;
+    }
+
+    const nextShowProjectsMenu =
+      showProjectsMenu !== undefined ? Boolean(showProjectsMenu) : current.showProjectsMenu;
+    const nextShowCompanyMenu =
+      showCompanyMenu !== undefined ? Boolean(showCompanyMenu) : current.showCompanyMenu;
+    const shouldResetLanding =
+      (isProjectsLanding(current.landingPage) && !nextShowProjectsMenu) ||
+      (current.landingPage === 'companies' && !nextShowCompanyMenu);
+
     await prisma.user.update({
       where: { id: req.userId },
       data: {
-        ...(showProjectsMenu !== undefined && { showProjectsMenu }),
+        ...(showProjectsMenu !== undefined && { showProjectsMenu: nextShowProjectsMenu }),
         ...(showGanttMenu !== undefined && { showGanttMenu }),
-        ...(showCompanyMenu !== undefined && { showCompanyMenu }),
+        ...(showCompanyMenu !== undefined && { showCompanyMenu: nextShowCompanyMenu }),
         ...(showAdminMenu !== undefined && { showAdminMenu }),
+        ...(shouldResetLanding && { landingPage: 'home' }),
       },
     });
     res.json({ message: 'メニュー表示設定を更新しました' });

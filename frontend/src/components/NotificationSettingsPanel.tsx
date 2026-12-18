@@ -134,9 +134,11 @@ export default function NotificationSettingsPanel({ user }: Props) {
           </div>
 
           {grouped.map(({ group, items }) => (
-            <div key={group}>
-              <p className="text-sm font-medium text-gray-700 mb-2">{GROUP_LABELS[group]}</p>
-              <div className="space-y-2">
+            <fieldset key={group} className="rounded-md border border-gray-300 px-4 pb-3 pt-1">
+              <legend className="px-1 text-sm font-medium text-gray-700">
+                {GROUP_LABELS[group]}
+              </legend>
+              <div className="space-y-2 mt-1">
                 {items.map((ev) => (
                   <label key={ev.type} className="flex items-center gap-2 text-sm">
                     <input
@@ -149,7 +151,7 @@ export default function NotificationSettingsPanel({ user }: Props) {
                   </label>
                 ))}
               </div>
-            </div>
+            </fieldset>
           ))}
 
           <button

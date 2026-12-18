@@ -1,4 +1,5 @@
 import { PermissionMap } from '../types';
+import { landingPageToRoute } from './landingPage';
 
 const ROUTE_CANDIDATES: Array<{ path: string; code: string }> = [
   { path: '/home', code: 'home' },
@@ -16,13 +17,7 @@ export function resolveDefaultRoute(
 ): string {
   const canUse = (code: string) => permissions?.[code]?.canUse === true;
 
-  const landingCandidates: Record<string, string> = {
-    home: '/home',
-    projects: '/projects',
-    gantt: '/projects?view=gantt',
-    companies: '/companies',
-  };
-  const preferred = landingPage ? landingCandidates[landingPage] : '/home';
+  const preferred = landingPageToRoute(landingPage) ?? '/home';
   if (preferred) {
     const code = preferred.startsWith('/projects')
       ? 'projects'

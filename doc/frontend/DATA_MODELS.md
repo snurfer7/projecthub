@@ -4,7 +4,7 @@
 
 ## 認証・ユーザー
 
-- **User** — id, email, firstName, lastName, role, isAdmin, landingPage, show*Menu, createdAt, groupMembers, status（`pending` \| `active` \| `inactive`）, **authMethod**（`password` \| `sso`）, **microsoftLinked**（boolean）, **uiPreferences**（個人 UI 設定。`gantt.columns` にガント左ペイン列の key / visible / width / **showOnProjectRow**（ステータス／期日／予定工数／実工数のみ有効。false ならプロジェクト行は空白。省略時 true））, **permissions**（`Record<string, PermissionEntry>`）等。作業通知の配信先・種別は `GET /settings/notifications`（`UserNotificationSettings`）で取得し、`/auth/me` には含めない。
+- **User** — id, email, firstName, lastName, role, isAdmin, landingPage（`home` \| `projects` \| `gantt` \| `kanban` \| `time` \| `companies`）, show*Menu, createdAt, groupMembers, status（`pending` \| `active` \| `inactive`）, **authMethod**（`password` \| `sso`）, **microsoftLinked**（boolean）, **uiPreferences**（個人 UI 設定。`gantt.columns` にガント左ペイン列の key / visible / width / **showOnProjectRow**（ステータス／期日／予定工数／実工数のみ有効。false ならプロジェクト行は空白。省略時 true））, **permissions**（`Record<string, PermissionEntry>`）等。作業通知の配信先・種別は `GET /settings/notifications`（`UserNotificationSettings`）で取得し、`/auth/me` には含めない。
 - **NotificationChannel** — `email` \| `teams` \| `off`。
 - **UserNotificationSettings** — `channel`, `microsoftLinked`, `events`（`NotificationEventPref[]`）。
 - **NotificationEventPref** — `type`, `group`（`issue` \| `project` \| `deal` \| `activity`）, `name`, `enabled`, `defaultEnabled`。

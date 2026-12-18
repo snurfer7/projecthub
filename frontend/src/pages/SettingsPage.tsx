@@ -2,15 +2,30 @@ import { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { User } from '../types';
 import api from '../api/client';
-import Combobox from '../components/Combobox';
 import TextInput from '../components/TextInput';
 import { usePermissions } from '../hooks/usePermissions';
 import NotificationSettingsPanel from '../components/NotificationSettingsPanel';
+import {
+  isProjectsLanding,
+  PROJECT_VIEW_OPTIONS,
+  resolveLandingForMenus,
+  type ProjectLandingPage,
+} from '../utils/landingPage';
 
 interface Props {
   user: User;
   refreshUser: () => Promise<User>;
 }
+
+const LANDING_OPTIONS: Array<{
+  value: string;
+  label: string;
+  requiresMenu?: 'projects' | 'company';
+}> = [
+  { value: 'home', label: 'ホーム' },
+  { value: 'projects', label: 'プロジェクト', requiresMenu: 'projects' },
+  { value: 'companies', label: '企業', requiresMenu: 'company' },
+];
 
 export default function SettingsPage({ user, refreshUser }: Props) {
   const { canInput } = usePermissions(user.permissions);
@@ -20,18 +35,16 @@ export default function SettingsPage({ user, refreshUser }: Props) {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const [landingMessage, setLandingMessage] = useState('');
-  const [landingError, setLandingError] = useState('');
+  const [navSettingMessage, setNavSettingMessage] = useState('');
+  const [navSettingError, setNavSettingError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const [landingPage, setLandingPage] = useState(
-    () => (user.landingPage === 'gantt' ? 'projects' : user.landingPage)
+  const [landingPage, setLandingPage] = useState(() =>
+    resolveLandingForMenus(user.landingPage, user.showProjectsMenu, user.showCompanyMenu)
   );
 
   const [showProjectsMenu, setShowProjectsMenu] = useState(user.showProjectsMenu);
   const [showCompanyMenu, setShowCompanyMenu] = useState(user.showCompanyMenu);
-  const [menuSettingMessage, setMenuSettingMessage] = useState('');
-  const [menuSettingError, setMenuSettingError] = useState('');
 
   const [authMethod, setAuthMethod] = useState<'password' | 'sso'>(user.authMethod === 'sso' ? 'sso' : 'password');
   const [authMethodPassword, setAuthMethodPassword] = useState('');
@@ -47,11 +60,46 @@ export default function SettingsPage({ user, refreshUser }: Props) {
   const microsoftLinked = Boolean(user.microsoftLinked);
 
   useEffect(() => {
-    setLandingPage(user.landingPage === 'gantt' ? 'projects' : user.landingPage);
     setShowProjectsMenu(user.showProjectsMenu);
     setShowCompanyMenu(user.showCompanyMenu);
+    setLandingPage(
+      resolveLandingForMenus(user.landingPage, user.showProjectsMenu, user.showCompanyMenu)
+    );
     setAuthMethod(user.authMethod === 'sso' ? 'sso' : 'password');
   }, [user]);
+
+  const isLandingOptionEnabled = (requiresMenu?: 'projects' | 'company') => {
+    if (requiresMenu === 'projects') return showProjectsMenu;
+    if (requiresMenu === 'company') return showCompanyMenu;
+    return true;
+  };
+
+  const projectsLandingSelected = isProjectsLanding(landingPage);
+  const projectViewValue: ProjectLandingPage = projectsLandingSelected
+    ? (landingPage as ProjectLandingPage)
+    : 'projects';
+
+  const handleShowProjectsMenuChange = (checked: boolean) => {
+    setShowProjectsMenu(checked);
+    if (!checked && isProjectsLanding(landingPage)) {
+      setLandingPage('home');
+    }
+  };
+
+  const handleShowCompanyMenuChange = (checked: boolean) => {
+    setShowCompanyMenu(checked);
+    if (!checked && landingPage === 'companies') {
+      setLandingPage('home');
+    }
+  };
+
+  const handleSelectLandingOption = (value: string) => {
+    if (value === 'projects') {
+      setLandingPage(projectsLandingSelected ? landingPage : 'projects');
+      return;
+    }
+    setLandingPage(value);
+  };
 
   useEffect(() => {
     fetch('/api/auth/microsoft/status')
@@ -75,34 +123,22 @@ export default function SettingsPage({ user, refreshUser }: Props) {
     }
   }, [searchParams, setSearchParams, refreshUser]);
 
-  const handleUpdateLandingPage = async () => {
-    setLandingMessage('');
-    setLandingError('');
-    try {
-      setLoading(true);
-      await api.put('/auth/landing-page', { landingPage });
-      await refreshUser();
-      setLandingMessage('遷移先の設定を更新しました。');
-    } catch (err: any) {
-      setLandingError(err.response?.data?.error || '設定の更新に失敗しました');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleUpdateMenuSettings = async () => {
-    setMenuSettingMessage('');
-    setMenuSettingError('');
+  const handleUpdateNavSettings = async () => {
+    setNavSettingMessage('');
+    setNavSettingError('');
+    const nextLanding = resolveLandingForMenus(landingPage, showProjectsMenu, showCompanyMenu);
     try {
       setLoading(true);
       await api.put('/auth/menu-settings', {
         showProjectsMenu,
-        showCompanyMenu
+        showCompanyMenu,
       });
+      await api.put('/auth/landing-page', { landingPage: nextLanding });
       await refreshUser();
-      setMenuSettingMessage('メニュー表示設定を更新しました。');
+      setLandingPage(nextLanding);
+      setNavSettingMessage('ヘッダーメニュー・遷移先の設定を更新しました。');
     } catch (err: any) {
-      setMenuSettingError(err.response?.data?.error || 'メニュー表示設定の更新に失敗しました');
+      setNavSettingError(err.response?.data?.error || '設定の更新に失敗しました');
     } finally {
       setLoading(false);
     }
@@ -340,56 +376,106 @@ export default function SettingsPage({ user, refreshUser }: Props) {
       )}
 
       <div className="bg-white rounded shadow p-6 mt-6">
-        <h2 className="text-lg font-semibold mb-4">遷移先の設定</h2>
-        {landingMessage && <div className="mb-4 p-3 bg-green-50 text-green-700 rounded text-sm">{landingMessage}</div>}
-        {landingError && <div className="mb-4 p-3 bg-red-50 text-red-700 rounded text-sm">{landingError}</div>}
-        <div className="space-y-4">
+        <h2 className="text-lg font-semibold mb-4">ヘッダーメニュー・遷移先の設定</h2>
+        {navSettingMessage && <div className="mb-4 p-3 bg-green-50 text-green-700 rounded text-sm">{navSettingMessage}</div>}
+        {navSettingError && <div className="mb-4 p-3 bg-red-50 text-red-700 rounded text-sm">{navSettingError}</div>}
+
+        <div className="space-y-6">
           <div>
-            <Combobox
-              label="ログイン後の遷移先"
-              options={[
-                { value: 'home', label: 'ホーム' },
-                { value: 'projects', label: 'プロジェクト' },
-                { value: 'companies', label: '企業' },
-              ]}
-              value={landingPage}
-              onChange={setLandingPage}
-              size="medium"
-            />
+            <p className="text-sm font-medium text-gray-700 mb-2">ヘッダーに表示するメニュー</p>
+            <div className="grid grid-cols-2 gap-4">
+              <label className="flex items-center cursor-pointer p-3 border rounded-md hover:bg-gray-50 transition-colors">
+                <input
+                  type="checkbox"
+                  checked={showProjectsMenu}
+                  onChange={(e) => handleShowProjectsMenuChange(e.target.checked)}
+                  className="mr-3 rounded border-gray-300 text-sky-600 focus:ring-sky-500 w-4 h-4"
+                />
+                <span className="text-sm font-medium text-gray-700">プロジェクト</span>
+              </label>
+              <label className="flex items-center cursor-pointer p-3 border rounded-md hover:bg-gray-50 transition-colors">
+                <input
+                  type="checkbox"
+                  checked={showCompanyMenu}
+                  onChange={(e) => handleShowCompanyMenuChange(e.target.checked)}
+                  className="mr-3 rounded border-gray-300 text-sky-600 focus:ring-sky-500 w-4 h-4"
+                />
+                <span className="text-sm font-medium text-gray-700">企業</span>
+              </label>
+            </div>
           </div>
+
+          <div>
+            <p className="text-sm font-medium text-gray-700 mb-2">ログイン後の遷移先</p>
+            <ul className="border rounded-md divide-y" role="radiogroup" aria-label="ログイン後の遷移先">
+              {LANDING_OPTIONS.map((opt) => {
+                const enabled = isLandingOptionEnabled(opt.requiresMenu);
+                const selected =
+                  opt.value === 'projects' ? projectsLandingSelected : landingPage === opt.value;
+                return (
+                  <li key={opt.value}>
+                    <label
+                      className={`flex items-center gap-3 px-3 py-3 text-sm ${
+                        enabled ? 'cursor-pointer hover:bg-gray-50' : 'cursor-not-allowed opacity-50'
+                      } ${selected && enabled ? 'bg-sky-50' : ''}`}
+                    >
+                      <input
+                        type="radio"
+                        name="landingPage"
+                        value={opt.value}
+                        checked={selected}
+                        disabled={!enabled}
+                        onChange={() => handleSelectLandingOption(opt.value)}
+                        className="text-sky-600 focus:ring-sky-500"
+                      />
+                      <span className="font-medium text-gray-700">{opt.label}</span>
+                      {!enabled && (
+                        <span className="text-xs text-gray-400">ヘッダーメニュー非表示のため選択不可</span>
+                      )}
+                    </label>
+                    {opt.value === 'projects' && projectsLandingSelected && enabled && (
+                      <ul
+                        className="border-t bg-gray-50 divide-y"
+                        role="radiogroup"
+                        aria-label="プロジェクトの表示"
+                      >
+                        {PROJECT_VIEW_OPTIONS.map((viewOpt) => {
+                          const viewSelected = projectViewValue === viewOpt.value;
+                          return (
+                            <li key={viewOpt.value}>
+                              <label
+                                className={`flex items-center gap-3 pl-10 pr-3 py-2.5 text-sm cursor-pointer hover:bg-gray-100 ${
+                                  viewSelected ? 'bg-sky-50' : ''
+                                }`}
+                              >
+                                <input
+                                  type="radio"
+                                  name="landingProjectView"
+                                  value={viewOpt.value}
+                                  checked={viewSelected}
+                                  onChange={() => setLandingPage(viewOpt.value)}
+                                  className="text-sky-600 focus:ring-sky-500"
+                                />
+                                <span className="text-gray-700">{viewOpt.label}</span>
+                              </label>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+
           <button
-            onClick={handleUpdateLandingPage}
+            type="button"
+            onClick={handleUpdateNavSettings}
             disabled={loading}
             className="bg-sky-600 text-white px-4 py-2 rounded text-sm hover:bg-sky-700 disabled:opacity-50"
           >
-            {loading ? '更新中...' : '遷移先を保存'}
-          </button>
-        </div>
-      </div>
-
-      <div className="bg-white rounded shadow p-6 mt-6">
-        <h2 className="text-lg font-semibold mb-4">ヘッダーメニュー表示設定</h2>
-        {menuSettingMessage && <div className="mb-4 p-3 bg-green-50 text-green-700 rounded text-sm">{menuSettingMessage}</div>}
-        {menuSettingError && <div className="mb-4 p-3 bg-red-50 text-red-700 rounded text-sm">{menuSettingError}</div>}
-
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            <label className="flex items-center cursor-pointer p-3 border rounded-md hover:bg-gray-50 transition-colors">
-              <input type="checkbox" checked={showProjectsMenu} onChange={e => setShowProjectsMenu(e.target.checked)} className="mr-3 rounded border-gray-300 text-sky-600 focus:ring-sky-500 w-4 h-4" />
-              <span className="text-sm font-medium text-gray-700">プロジェクト</span>
-            </label>
-            <label className="flex items-center cursor-pointer p-3 border rounded-md hover:bg-gray-50 transition-colors">
-              <input type="checkbox" checked={showCompanyMenu} onChange={e => setShowCompanyMenu(e.target.checked)} className="mr-3 rounded border-gray-300 text-sky-600 focus:ring-sky-500 w-4 h-4" />
-              <span className="text-sm font-medium text-gray-700">企業</span>
-            </label>
-          </div>
-
-          <button
-            onClick={handleUpdateMenuSettings}
-            disabled={loading}
-            className="bg-sky-600 text-white px-4 py-2 rounded text-sm hover:bg-sky-700 disabled:opacity-50 mt-4"
-          >
-            {loading ? '更新中...' : 'メニュー設定を保存'}
+            {loading ? '更新中...' : '設定を保存'}
           </button>
         </div>
       </div>

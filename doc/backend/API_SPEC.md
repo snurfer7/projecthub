@@ -12,8 +12,8 @@ Base URL: `/api`（認証が必要なエンドポイントは `Authorization: Be
 | POST | `/register` | 不要 | 登録。Body: `email`, `password`, `firstName`, `lastName` → `token`, `user` |
 | GET | `/me` | 必要 | 現在ユーザー情報（`status`, `authMethod`, `microsoftLinked`, `permissions`, **`uiPreferences`** を含む）。`permissions` は `Record<string, { canUse: boolean, canInput: boolean }>`。`uiPreferences` は個人 UI 設定 JSON（ガント左ペイン列など）。応答に **`token`**（再発行した JWT）を含む — DB 上の最新の `role` / `isAdmin` を反映するため。クライアントは受け取った `token` で保持中のトークンを差し替える（管理者への昇格・降格が次回リクエストから有効になる） |
 | PUT | `/password` | 必要 | パスワード変更。Body: `currentPassword`, `newPassword`。`authMethod === 'sso'` のときは 400。`pending` の場合は更新完了時に `active` へ |
-| PUT | `/landing-page` | 必要 | ランディング設定。Body: `landingPage` (`home` \| `projects` \| `companies`) |
-| PUT | `/menu-settings` | 必要 | メニュー表示。Body: `showProjectsMenu`, `showGanttMenu`, `showCompanyMenu`, `showAdminMenu` |
+| PUT | `/landing-page` | 必要 | ランディング設定。Body: `landingPage` (`home` \| `projects` \| `gantt` \| `kanban` \| `time` \| `companies`)。`projects` / `gantt` / `kanban` / `time` はプロジェクト一覧の表示（一覧／ガント／カンバン／時間）に対応し `showProjectsMenu` が true のときのみ可。`companies` は `showCompanyMenu` が true のときのみ可（非表示メニューへの遷移先は 400） |
+| PUT | `/menu-settings` | 必要 | メニュー表示。Body: `showProjectsMenu`, `showGanttMenu`, `showCompanyMenu`, `showAdminMenu`。非表示にしたメニューに対応する `landingPage` が選ばれている場合は `home` へ補正 |
 | PUT | `/ui-preferences` | 必要 | 個人 UI 設定の部分更新。Body: `{ uiPreferences: { gantt?: { columns?: { key, visible, width, **showOnProjectRow?** }[] } } }`。既存 JSON とマージし、`gantt.columns` 指定時は正規化して置換。列 key は `ticket` \| `priority` \| `assignee` \| `status` \| `dueDate` \| `schedule` \| `estimated` \| `actual`。`ticket` は常に visible。**プロジェクト行に値を出せるのは `status` / `dueDate` / `estimated` / `actual` のみ**（これらの `showOnProjectRow` が false なら空白。省略時 true）。他列の showOnProjectRow は無視（常に空白）。応答: `{ message, uiPreferences }` |
 | PUT | `/auth-method` | 必要 | 認証方式切替。Body: `authMethod`（`password` \| `sso`）, `newPassword`（`password` へ切替時必須）。権限: `settings` use + `settings.fields.authMethod` input。`sso` へは `microsoftOid` 連携済み必須。`sso` 切替時はパスワードを無効化（ランダムハッシュ） |
 | GET | `/microsoft/start` | 不要 | Microsoft 365（Entra ID）OIDC ログイン開始。Entra へリダイレクト |
