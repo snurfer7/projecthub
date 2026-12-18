@@ -28,15 +28,22 @@ export type FormulaScope = 'project' | 'issue';
  */
 export type FormulaFieldKey =
   | 'project.text'
+  | 'project.name'
   | 'project.status'
   | 'project.company'
   | 'project.member'
   | 'project.dueDate'
+  | 'issue.subject'
   | 'issue.tracker'
   | 'issue.status'
   | 'issue.assignee'
   | 'issue.dueDate'
   | 'issue.schedule';
+
+/** 部分一致（~）のテキスト系項目 */
+export function isTextFormulaField(field: FormulaFieldKey): boolean {
+  return field === 'project.text' || field === 'project.name' || field === 'issue.subject';
+}
 
 /** 数式上の区切り（全角ピリオド） */
 export const FIELD_SCOPE_SEP = '．';
@@ -55,10 +62,12 @@ export type FormulaFieldDef = {
  * パーサ／評価では project.text を後方互換のため残す。
  */
 export const FORMULA_FIELD_DEFS: FormulaFieldDef[] = [
+  { key: 'project.name', scope: 'project', scopeLabel: 'プロジェクト', shortLabel: '名前', displayLabel: `プロジェクト${FIELD_SCOPE_SEP}名前` },
   { key: 'project.status', scope: 'project', scopeLabel: 'プロジェクト', shortLabel: 'ステータス', displayLabel: `プロジェクト${FIELD_SCOPE_SEP}ステータス` },
   { key: 'project.company', scope: 'project', scopeLabel: 'プロジェクト', shortLabel: '企業', displayLabel: `プロジェクト${FIELD_SCOPE_SEP}企業` },
   { key: 'project.member', scope: 'project', scopeLabel: 'プロジェクト', shortLabel: 'メンバー', displayLabel: `プロジェクト${FIELD_SCOPE_SEP}メンバー` },
   { key: 'project.dueDate', scope: 'project', scopeLabel: 'プロジェクト', shortLabel: '期限日', displayLabel: `プロジェクト${FIELD_SCOPE_SEP}期限日` },
+  { key: 'issue.subject', scope: 'issue', scopeLabel: 'チケット', shortLabel: '名前', displayLabel: `チケット${FIELD_SCOPE_SEP}名前` },
   { key: 'issue.tracker', scope: 'issue', scopeLabel: 'チケット', shortLabel: 'トラッカー', displayLabel: `チケット${FIELD_SCOPE_SEP}トラッカー` },
   { key: 'issue.status', scope: 'issue', scopeLabel: 'チケット', shortLabel: 'ステータス', displayLabel: `チケット${FIELD_SCOPE_SEP}ステータス` },
   { key: 'issue.assignee', scope: 'issue', scopeLabel: 'チケット', shortLabel: '担当者', displayLabel: `チケット${FIELD_SCOPE_SEP}担当者` },
@@ -69,10 +78,12 @@ export const FORMULA_FIELD_DEFS: FormulaFieldDef[] = [
 /** 表示ラベル解決用（パレット外の project.text 含む） */
 const ALL_FIELD_LABELS: Record<FormulaFieldKey, string> = {
   'project.text': `プロジェクト${FIELD_SCOPE_SEP}テキスト`,
+  'project.name': `プロジェクト${FIELD_SCOPE_SEP}名前`,
   'project.status': `プロジェクト${FIELD_SCOPE_SEP}ステータス`,
   'project.company': `プロジェクト${FIELD_SCOPE_SEP}企業`,
   'project.member': `プロジェクト${FIELD_SCOPE_SEP}メンバー`,
   'project.dueDate': `プロジェクト${FIELD_SCOPE_SEP}期限日`,
+  'issue.subject': `チケット${FIELD_SCOPE_SEP}名前`,
   'issue.tracker': `チケット${FIELD_SCOPE_SEP}トラッカー`,
   'issue.status': `チケット${FIELD_SCOPE_SEP}ステータス`,
   'issue.assignee': `チケット${FIELD_SCOPE_SEP}担当者`,
@@ -99,12 +110,21 @@ const FIELD_RESOLVE_MAP: Record<string, FormulaFieldKey> = (() => {
   for (const d of FORMULA_FIELD_DEFS) {
     register(d.key, d.scopeLabel, d.shortLabel, d.displayLabel);
   }
+  // 別名（ユーザー向け表記）
+  map['プロジェクト名'] = 'project.name';
+  map[`プロジェクト${FIELD_SCOPE_SEP}プロジェクト名`] = 'project.name';
+  map['チケット名'] = 'issue.subject';
+  map[`チケット${FIELD_SCOPE_SEP}チケット名`] = 'issue.subject';
+  map[`チケット${FIELD_SCOPE_SEP}件名`] = 'issue.subject';
+  map['件名'] = 'issue.subject';
   // 英語ショート（旧）
   map.text = 'project.text';
+  map.name = 'project.name';
   map.status = 'project.status';
   map.company = 'project.company';
   map.member = 'project.member';
   map.dueDate = 'project.dueDate';
+  map.subject = 'issue.subject';
   map.tracker = 'issue.tracker';
   map.assignee = 'issue.assignee';
   map.schedule = 'issue.schedule';
@@ -126,7 +146,7 @@ export function fieldScope(key: FormulaFieldKey): FormulaScope {
 
 /** DnD 時の初期断片。日付項目は相対指定（今日）をデフォルトにする */
 export function defaultFieldFormula(key: FormulaFieldKey): string {
-  if (key === 'project.text') return `${formatFieldRef(key)} ~ ""`;
+  if (isTextFormulaField(key)) return `${formatFieldRef(key)} ~ ""`;
   if (key === 'project.dueDate' || key === 'issue.dueDate' || key === 'issue.schedule') {
     return formatDateFieldCondition(key, { mode: 'relative', relative: 'today' });
   }
@@ -153,7 +173,7 @@ export const FORMULA_FIELD_DND_MIME = 'application/x-projecthub-formula-field';
 /** 開始終了の「未設定を含む」 */
 export const SCHEDULE_UNSCHEDULED_VALUE = '__unscheduled__';
 
-export type CompareOp = '=' | '!=' | '~' | '>=' | '<=';
+export type CompareOp = '=' | '!=' | '~' | '^=' | '$=' | '>=' | '<=';
 
 export type FormulaAst =
   | { type: 'and'; left: FormulaAst; right: FormulaAst }
@@ -287,13 +307,16 @@ export function formatConditionFormula(
   opts?: { op?: CompareOp },
 ): string {
   const ref = formatFieldRef(field);
-  if (field === 'project.text') {
-    return `${ref} ~ ${escapeFormulaString(values[0] ?? '')}`;
+  if (isTextFormulaField(field)) {
+    const allowed: CompareOp[] = ['~', '=', '!=', '^=', '$='];
+    const op = opts?.op && allowed.includes(opts.op) ? opts.op : '~';
+    return `${ref} ${op} ${escapeFormulaString(values[0] ?? '')}`;
   }
   const cleaned = values.map((v) => String(v).trim()).filter((v) => v !== '');
   const isDateField = field === 'project.dueDate' || field === 'issue.dueDate' || field === 'issue.schedule';
   if (cleaned.length === 0 || (cleaned.length === 1 && cleaned[0] === '0' && !isDateField)) {
-    return `${ref} = 0`;
+    const emptyOp = opts?.op === '!=' ? '!=' : '=';
+    return `${ref} ${emptyOp} 0`;
   }
   if (cleaned.length === 1) {
     const op = opts?.op ?? '=';
@@ -454,6 +477,16 @@ function tokenize(input: string): Token[] | { error: string } {
     if (c === '!' && s[i + 1] === '=') {
       i += 2;
       tokens.push({ kind: 'op', value: '!=' });
+      continue;
+    }
+    if (c === '^' && s[i + 1] === '=') {
+      i += 2;
+      tokens.push({ kind: 'op', value: '^=' });
+      continue;
+    }
+    if (c === '$' && s[i + 1] === '=') {
+      i += 2;
+      tokens.push({ kind: 'op', value: '$=' });
       continue;
     }
     if (c === '>' && s[i + 1] === '=') {
@@ -631,13 +664,20 @@ class Parser {
     }
 
     const opTok = this.peek();
-    if (!opTok || opTok.kind !== 'op') this.fail('演算子（= != ~ >= <= または IN）が必要です');
+    if (!opTok || opTok.kind !== 'op') this.fail('演算子（= != ~ ^= $= >= <= または IN）が必要です');
     this.advance();
     const op = opTok.value;
     const value = this.parseValueToken();
 
-    if (field === 'project.text' && op !== '~' && op !== '=' && op !== '!=') {
-      this.fail('テキストには ~ / = / != のみ使えます');
+    if (
+      isTextFormulaField(field) &&
+      op !== '~' &&
+      op !== '=' &&
+      op !== '!=' &&
+      op !== '^=' &&
+      op !== '$='
+    ) {
+      this.fail('名前・テキストには ~ / = / != / ^= / $= のみ使えます');
     }
     return { type: 'compare', field, op, value };
   }
@@ -671,13 +711,89 @@ function projectSearchHaystack(project: Project): string {
 }
 
 function matchText(project: Project, op: CompareOp, value: string): boolean {
-  const hay = projectSearchHaystack(project);
+  return matchStringCompare(projectSearchHaystack(project), op, value);
+}
+
+/**
+ * 文字列比較（大小無視）。
+ * `=` 完全一致 / `!=` 不一致 / `~` 部分一致 / `^=` 前方一致 / `$=` 後方一致
+ */
+function matchStringCompare(haystack: string, op: CompareOp, value: string): boolean {
+  const hay = haystack.toLowerCase();
   const needle = normalizeSearchQuery(value);
   if (!needle) return true;
-  const includes = hay.includes(needle);
-  if (op === '~' || op === '=') return includes;
-  if (op === '!=') return !includes;
+  if (op === '~') return hay.includes(needle);
+  if (op === '^=') return hay.startsWith(needle);
+  if (op === '$=') return hay.endsWith(needle);
+  if (op === '=') return hay === needle;
+  if (op === '!=') return hay !== needle;
   return false;
+}
+
+export type CompareOpChoice = { op: CompareOp; label: string };
+
+/**
+ * 演算子ピッカーの選択肢。
+ * テキスト系: 一致 / 不一致 / 完全一致 / 部分一致 / 前方一致 / 後方一致
+ * 選択肢系: 一致 / 不一致
+ */
+export function compareOpChoicesForField(field: FormulaFieldKey): CompareOpChoice[] | null {
+  if (field === 'project.name' || field === 'issue.subject' || field === 'project.text') {
+    return [
+      { op: '=', label: '一致' },
+      { op: '!=', label: '不一致' },
+      { op: '=', label: '完全一致' },
+      { op: '~', label: '部分一致' },
+      { op: '^=', label: '前方一致' },
+      { op: '$=', label: '後方一致' },
+    ];
+  }
+  if (
+    field === 'project.status' ||
+    field === 'project.company' ||
+    field === 'project.member' ||
+    field === 'issue.tracker' ||
+    field === 'issue.status' ||
+    field === 'issue.assignee'
+  ) {
+    return [
+      { op: '=', label: '一致' },
+      { op: '!=', label: '不一致' },
+    ];
+  }
+  return null;
+}
+
+/** @deprecated クリック切替からピッカーへ移行。互換のため残す */
+export function cycleableCompareOps(field: FormulaFieldKey): CompareOp[] | null {
+  const choices = compareOpChoicesForField(field);
+  if (!choices) return null;
+  return [...new Set(choices.map((c) => c.op))];
+}
+
+export function compareOpLabel(op: string, field?: FormulaFieldKey): string {
+  if (op === '~') return '部分一致';
+  if (op === '^=') return '前方一致';
+  if (op === '$=') return '後方一致';
+  if (op === '=') {
+    if (field === 'project.name' || field === 'issue.subject' || field === 'project.text') {
+      return '完全一致';
+    }
+    return '一致';
+  }
+  if (op === '!=') return '不一致';
+  if (op === '>=') return '以上';
+  if (op === '<=') return '以下';
+  if (op === 'IN') return 'いずれか';
+  return op;
+}
+
+export function nextCompareOp(field: FormulaFieldKey, current: CompareOp | 'IN'): CompareOp | null {
+  const ops = cycleableCompareOps(field);
+  if (!ops || ops.length === 0) return null;
+  const idx = ops.indexOf(current as CompareOp);
+  if (idx < 0) return ops[0];
+  return ops[(idx + 1) % ops.length];
 }
 
 function matchProjectStatus(project: Project, op: CompareOp, value: string): boolean {
@@ -836,6 +952,8 @@ function evalLeaf(
     switch (field) {
       case 'project.text':
         return project ? matchText(project, cmpOp, value) : false;
+      case 'project.name':
+        return project ? matchStringCompare(project.name, cmpOp, value) : false;
       case 'project.status':
         return project ? matchProjectStatus(project, cmpOp, value) : false;
       case 'project.company': {
@@ -850,6 +968,8 @@ function evalLeaf(
       }
       case 'project.dueDate':
         return project ? matchDueCompare(project.dueDate, cmpOp, value) : false;
+      case 'issue.subject':
+        return issue ? matchStringCompare(issue.subject, cmpOp, value) : false;
       case 'issue.tracker':
         return issue ? matchIdIn(issue.trackerId, [value]) === (cmpOp !== '!=') : false;
       case 'issue.status':
@@ -877,6 +997,10 @@ function evalLeaf(
       return project ? matchDueIn(project.dueDate, values) : false;
     case 'project.text':
       return project ? values.some((v) => matchText(project, '~', v)) : false;
+    case 'project.name':
+      return project ? values.some((v) => matchStringCompare(project.name, '~', v)) : false;
+    case 'issue.subject':
+      return issue ? values.some((v) => matchStringCompare(issue.subject, '~', v)) : false;
     case 'issue.tracker':
       return issue ? matchIdIn(issue.trackerId, values) : false;
     case 'issue.status':
@@ -1292,7 +1416,7 @@ export function findConditionSpans(formula: string): FormulaConditionSpan[] {
       fieldEnd = close + 1;
     } else {
       const m =
-        /^(project\.(?:text|status|company|member|dueDate)|issue\.(?:tracker|status|assignee|dueDate|schedule)|text|status|company|member|dueDate)\b/.exec(
+        /^(project\.(?:text|name|status|company|member|dueDate)|issue\.(?:subject|tracker|status|assignee|dueDate|schedule)|text|name|subject|status|company|member|dueDate)\b/.exec(
           formula.slice(i),
         );
       if (m) {
@@ -1341,7 +1465,7 @@ export function findConditionSpans(formula: string): FormulaConditionSpan[] {
         end = atom.next;
       }
     } else {
-      const opMatch = /^(!=|>=|<=|=|~)/.exec(formula.slice(j));
+      const opMatch = /^(!=|\^=|\$=|>=|<=|=|~)/.exec(formula.slice(j));
       if (!opMatch) {
         i = fieldEnd;
         continue;
@@ -1387,7 +1511,43 @@ export function replaceConditionValues(
   span: FormulaConditionSpan,
   values: string[],
 ): string {
-  return formula.slice(0, span.start) + formatConditionFormula(span.field, values) + formula.slice(span.end);
+  const op = span.op === 'IN' ? undefined : span.op;
+  return (
+    formula.slice(0, span.start) +
+    formatConditionFormula(span.field, values, op ? { op } : undefined) +
+    formula.slice(span.end)
+  );
+}
+
+/** 比較演算子だけを次の候補へ切り替える（切り替え不可なら null） */
+export function cycleConditionCompareOp(
+  formula: string,
+  span: FormulaConditionSpan,
+): string | null {
+  if (span.op === 'IN' || span.values.length > 1) return null;
+  const next = nextCompareOp(span.field, span.op);
+  if (!next || next === span.op) return null;
+  return (
+    formula.slice(0, span.start) +
+    formatConditionFormula(span.field, span.values, { op: next }) +
+    formula.slice(span.end)
+  );
+}
+
+/** 比較演算子を指定値へ置き換える */
+export function setConditionCompareOp(
+  formula: string,
+  span: FormulaConditionSpan,
+  op: CompareOp,
+): string | null {
+  if (span.op === 'IN' || span.values.length > 1) return null;
+  const choices = compareOpChoicesForField(span.field);
+  if (!choices?.some((c) => c.op === op)) return null;
+  return (
+    formula.slice(0, span.start) +
+    formatConditionFormula(span.field, span.values, { op }) +
+    formula.slice(span.end)
+  );
 }
 
 export function replaceConditionFragment(

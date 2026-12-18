@@ -19,15 +19,20 @@ import {
   findConditionSpans,
   formatDateConstraintLabel,
   formatDateFieldCondition,
+  compareOpChoicesForField,
+  compareOpLabel,
   insertFieldAtOffset,
   insertFormulaFragment,
   insertOperatorAtOffset,
+  isTextFormulaField,
   moveFormulaRange,
   parseProjectFormula,
   removeFormulaRange,
   replaceConditionFragment,
   replaceConditionValues,
+  setConditionCompareOp,
   tokenizeFormulaDisplay,
+  type CompareOp,
   type FormulaConditionSpan,
   type FormulaFieldKey,
   type FormulaScope,
@@ -182,7 +187,7 @@ function ChipButton({
 }
 
 function normalizePickerValues(values: string[], field: FormulaFieldKey): string[] {
-  if (field === 'project.text') return values;
+  if (isTextFormulaField(field)) return values;
   if (values.length === 1 && values[0] === '0') return [];
   return values;
 }
@@ -197,7 +202,7 @@ function formatValueLabels(
   op?: FormulaConditionSpan['op'],
 ): string {
   const normalized = normalizePickerValues(values, field);
-  if (field === 'project.text') {
+  if (isTextFormulaField(field)) {
     return values[0] === undefined || values[0] === '' ? '""' : `"${values[0]}"`;
   }
   if (normalized.length === 0) return '0';
@@ -252,10 +257,11 @@ function formatValueLabels(
     return label;
   }
 
+  // 演算子は UI 側で分離表示するため、値ラベルのみ返す
   if (normalized.length === 1) {
-    return `= ${labelOf(normalized[0])}`;
+    return labelOf(normalized[0]);
   }
-  return `IN (${normalized.map(labelOf).join(', ')})`;
+  return `(${normalized.map(labelOf).join(', ')})`;
 }
 
 interface ProjectFilterFormulaEditorProps {
@@ -356,6 +362,7 @@ export default function ProjectFilterFormulaEditor({
   const [dragOver, setDragOver] = useState(false);
   const [dropInsertOffset, setDropInsertOffset] = useState<number | null>(null);
   const [activeSpanIndex, setActiveSpanIndex] = useState<number | null>(null);
+  const [pickerMode, setPickerMode] = useState<'value' | 'op'>('value');
   const [pickerAnchor, setPickerAnchor] = useState<DOMRect | null>(null);
   const [dateMode, setDateMode] = useState<'relative' | 'direct'>('relative');
   const surfaceRef = useRef<HTMLDivElement>(null);
@@ -375,6 +382,7 @@ export default function ProjectFilterFormulaEditor({
   const closePicker = useCallback(() => {
     setActiveSpanIndex(null);
     setPickerAnchor(null);
+    setPickerMode('value');
   }, []);
 
   useEffect(() => {
@@ -532,6 +540,15 @@ export default function ProjectFilterFormulaEditor({
     if (span && isDateFormulaField(span.field)) {
       setDateMode(spanDateMode(span));
     }
+    setPickerMode('value');
+    setActiveSpanIndex(index);
+    setPickerAnchor(el.getBoundingClientRect());
+  };
+
+  const openOpPicker = (index: number, el: HTMLElement) => {
+    const span = spans[index];
+    if (!span || compareOpChoicesForField(span.field) == null) return;
+    setPickerMode('op');
     setActiveSpanIndex(index);
     setPickerAnchor(el.getBoundingClientRect());
   };
@@ -651,6 +668,25 @@ export default function ProjectFilterFormulaEditor({
     onChange(replaceConditionValues(value, span, [text]));
   };
 
+  const applyCompareOp = (op: CompareOp) => {
+    if (activeSpanIndex == null) return;
+    const currentSpans = findConditionSpans(value);
+    const span = currentSpans[activeSpanIndex];
+    if (!span) return;
+    const next = setConditionCompareOp(value, span, op);
+    if (next != null) {
+      onChange(next);
+      closePicker();
+    }
+  };
+
+  const cycleLogicOpAt = (start: number, end: number, current: string) => {
+    const upper = current.trim().toUpperCase();
+    if (upper !== 'AND' && upper !== 'OR') return;
+    const next = upper === 'AND' ? 'OR' : 'AND';
+    onChange(value.slice(0, start) + next + value.slice(end));
+  };
+
   const applyDateDirect = (patch: { start?: string; end?: string }) => {
     if (activeSpanIndex == null) return;
     const currentSpans = findConditionSpans(value);
@@ -718,11 +754,14 @@ export default function ProjectFilterFormulaEditor({
     onChange(replaceConditionFragment(value, span, fragment));
   };
 
-  const pickerWidth = isDateFormulaField(activeSpan?.field ?? 'project.text')
-    ? 560
-    : activeSpan?.field === 'issue.assignee' || activeSpan?.field === 'project.member'
-      ? 420
-      : 340;
+  const pickerWidth =
+    pickerMode === 'op'
+      ? 220
+      : isDateFormulaField(activeSpan?.field ?? 'project.text')
+        ? 560
+        : activeSpan?.field === 'issue.assignee' || activeSpan?.field === 'project.member'
+          ? 420
+          : 340;
 
   const pickerStyle: React.CSSProperties = pickerAnchor
     ? {
@@ -786,11 +825,21 @@ export default function ProjectFilterFormulaEditor({
             {displayTokens.map((token) => {
               const nextOffset = token.end;
               if (token.type === 'op') {
+                const isLogicOp = /^(AND|OR)$/i.test(token.value.trim());
                 return (
                   <span key={`op-${token.start}`} className="inline-flex items-center">
                     <span
                       draggable
-                      title="ドラッグで移動／枠外で削除"
+                      title={
+                        isLogicOp
+                          ? 'クリックで AND/OR 切替。ドラッグで移動／枠外で削除'
+                          : 'ドラッグで移動／枠外で削除'
+                      }
+                      onClick={(e) => {
+                        if (!isLogicOp) return;
+                        e.stopPropagation();
+                        cycleLogicOpAt(token.start, token.end, token.value);
+                      }}
                       onDragStart={(e) => {
                         formulaDropSucceeded = false;
                         const payload: FormulaDragPayload = {
@@ -804,7 +853,11 @@ export default function ProjectFilterFormulaEditor({
                         e.dataTransfer.effectAllowed = 'move';
                       }}
                       onDragEnd={handleTokenDragEnd}
-                      className="inline-flex cursor-grab active:cursor-grabbing select-none items-center rounded-md border border-slate-300 bg-slate-50 px-1.5 py-0.5 text-xs font-medium text-slate-700"
+                      className={`inline-flex select-none items-center rounded-md border border-slate-300 bg-slate-50 px-1.5 py-0.5 text-xs font-medium text-slate-700 ${
+                        isLogicOp
+                          ? 'cursor-pointer hover:bg-slate-100'
+                          : 'cursor-grab active:cursor-grabbing'
+                      }`}
                     >
                       {token.value}
                     </span>
@@ -828,19 +881,22 @@ export default function ProjectFilterFormulaEditor({
                 issueStatuses,
                 span.op,
               );
-              const isOpPrefixed =
-                valueLabel.startsWith('IN ') ||
-                valueLabel.startsWith('= ') ||
-                valueLabel.startsWith('>= ') ||
-                valueLabel.startsWith('<= ') ||
-                valueLabel.includes('〜') ||
-                valueLabel.startsWith('"') ||
-                valueLabel === '""';
+              const isMultiValue =
+                span.op === 'IN' ||
+                normalizePickerValues(span.values, span.field).length > 1;
+              const canPickOp =
+                !isMultiValue && compareOpChoicesForField(span.field) != null;
+              const displayOp: string = isMultiValue
+                ? 'IN'
+                : span.op === 'IN'
+                  ? '='
+                  : span.op;
+              const showSeparateOp = !isDateFormulaField(span.field);
               return (
                 <span key={`c-${span.start}`} className="inline-flex items-center">
                   <span
                     draggable
-                    title="ドラッグで移動／枠外で削除。値はクリックで選択"
+                    title="ドラッグで移動／枠外で削除。演算子・値はクリックで操作"
                     onDragStart={(e) => {
                       // 値ボタンからのドラッグは別扱いしないよう、条件全体を移動
                       formulaDropSucceeded = false;
@@ -858,6 +914,30 @@ export default function ProjectFilterFormulaEditor({
                     className="inline-flex cursor-grab active:cursor-grabbing select-none items-center gap-0.5 rounded-md border border-sky-200 bg-sky-50 px-1 py-0.5"
                   >
                     <span className="pointer-events-none text-sky-900 font-semibold">[{label}]</span>
+                    {showSeparateOp && (
+                      <button
+                        type="button"
+                        draggable={false}
+                        disabled={!canPickOp}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (canPickOp) openOpPicker(spanIndex, e.currentTarget);
+                        }}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        className={`ml-0.5 rounded px-1 py-0.5 text-slate-500 ${
+                          canPickOp
+                            ? 'cursor-pointer hover:bg-sky-100 hover:text-sky-800 focus:outline-none focus:ring-2 focus:ring-sky-400'
+                            : 'cursor-default'
+                        }`}
+                        title={
+                          canPickOp
+                            ? `クリックで演算子を選択（${compareOpLabel(displayOp, span.field)}）`
+                            : compareOpLabel(displayOp, span.field)
+                        }
+                      >
+                        {displayOp}
+                      </button>
+                    )}
                     <button
                       type="button"
                       draggable={false}
@@ -866,24 +946,15 @@ export default function ProjectFilterFormulaEditor({
                         openValuePicker(spanIndex, e.currentTarget);
                       }}
                       onMouseDown={(e) => e.stopPropagation()}
-                      className={`ml-0.5 cursor-pointer rounded px-1.5 py-0.5 text-left hover:bg-sky-100 focus:outline-none focus:ring-2 focus:ring-sky-400 ${
+                      className={`cursor-pointer rounded px-1.5 py-0.5 text-left hover:bg-sky-100 focus:outline-none focus:ring-2 focus:ring-sky-400 ${
                         normalizePickerValues(span.values, span.field).length === 0 &&
-                        span.field !== 'project.text'
+                        !isTextFormulaField(span.field)
                           ? 'text-slate-400'
                           : 'text-sky-800'
                       }`}
                       title="クリックして値を選択"
                     >
-                      {span.field === 'project.text' ? (
-                        <span>
-                          <span className="text-slate-500">~ </span>
-                          {valueLabel}
-                        </span>
-                      ) : isOpPrefixed ? (
-                        valueLabel
-                      ) : (
-                        <span>= {valueLabel}</span>
-                      )}
+                      {valueLabel}
                     </button>
                   </span>
                   <DropSlot
@@ -900,7 +971,8 @@ export default function ProjectFilterFormulaEditor({
 
       {!parseResult.ok && <p className="text-xs text-rose-600">{parseResult.error}</p>}
       <p className="text-[11px] text-slate-400">
-        数式上の項目・演算子は DnD で並べ替えできます。枠の外にドロップすると削除されます。
+        演算子をクリックすると一致方法を選べます（数式上は記号で表示）。AND/OR
+        もクリックで切替できます。項目・演算子は DnD で並べ替えでき、枠の外にドロップすると削除されます。
       </p>
 
       {activeSpan && pickerAnchor && (
@@ -916,16 +988,61 @@ export default function ProjectFilterFormulaEditor({
             className="rounded-md border border-gray-200 bg-white p-3 shadow-lg"
             onMouseDown={(e) => e.stopPropagation()}
           >
+            {pickerMode === 'op' ? (
+              <>
+                <div className="mb-2 text-xs font-medium text-slate-600">
+                  [{fieldDisplayLabel(activeSpan.field)}] の演算子
+                </div>
+                <div className="flex flex-col gap-0.5">
+                  {(compareOpChoicesForField(activeSpan.field) ?? []).map((choice) => {
+                    const selected = activeSpan.op === choice.op;
+                    return (
+                      <button
+                        key={`${choice.label}:${choice.op}`}
+                        type="button"
+                        onClick={() => applyCompareOp(choice.op)}
+                        className={`w-full rounded-md px-3 py-1.5 text-left text-sm transition-colors ${
+                          selected
+                            ? 'bg-sky-600 text-white'
+                            : 'text-slate-700 hover:bg-sky-50'
+                        }`}
+                      >
+                        <span className="font-medium">{choice.label}</span>
+                        <span className={`ml-2 text-xs ${selected ? 'text-sky-100' : 'text-slate-400'}`}>
+                          {choice.op}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="mt-2 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={closePicker}
+                    className="text-xs text-sky-700 hover:underline"
+                  >
+                    閉じる
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
             <div className="mb-2 text-xs font-medium text-slate-600">
               [{fieldDisplayLabel(activeSpan.field)}] の値
             </div>
-            {activeSpan.field === 'project.text' ? (
+            {isTextFormulaField(activeSpan.field) ? (
               <input
                 autoFocus
                 type="text"
                 value={activeSpan.values[0] ?? ''}
                 onChange={(e) => applyTextValue(e.target.value)}
-                placeholder="検索キーワード"
+                placeholder={
+                  activeSpan.field === 'project.name'
+                    ? 'プロジェクト名'
+                    : activeSpan.field === 'issue.subject'
+                      ? 'チケット名'
+                      : '検索キーワード'
+                }
                 className="w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500"
               />
             ) : isDateFormulaField(activeSpan.field) ? (
@@ -1029,6 +1146,8 @@ export default function ProjectFilterFormulaEditor({
                 閉じる
               </button>
             </div>
+              </>
+            )}
           </div>
         </Portal>
       )}
