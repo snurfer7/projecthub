@@ -148,11 +148,14 @@ export default function Combobox({
             const available = Math.max(openUp ? spaceAbove : spaceBelow, 120);
             const maxDropdownHeight = Math.min(estimatedHeight, available);
 
-            // position: fixed はビューポート基準のため scrollY/scrollX は加えない
+            // position: fixed はビューポート基準のため scrollY/scrollX は加えない。
+            // トリガー幅を下限に、選択肢が折り返さないよう内容に合わせて広げられるようにする。
             const style: React.CSSProperties = {
                 position: 'fixed',
                 left: `${rect.left}px`,
-                width: `${rect.width}px`,
+                minWidth: `${rect.width}px`,
+                width: 'max-content',
+                maxWidth: `min(24rem, calc(100vw - ${Math.max(rect.left, 8)}px - 8px))`,
                 zIndex: 9999,
                 maxHeight: `${maxDropdownHeight}px`,
             };
@@ -381,7 +384,7 @@ export default function Combobox({
                                         return (
                                             <li
                                                 key={`label-${option.value}-${index}`}
-                                                className="pt-2.5 pb-1 text-xs font-semibold text-slate-500 select-none"
+                                                className="pt-2.5 pb-1 text-xs font-semibold text-slate-500 select-none whitespace-nowrap"
                                                 style={{ paddingLeft: 12 + labelDepth * 12, paddingRight: 12 }}
                                             >
                                                 {option.label}
@@ -427,13 +430,13 @@ export default function Combobox({
                                         >
                                             <div className="min-w-0 flex-1">
                                                 {option.secondaryLabel && (
-                                                    <div className={`text-xs truncate group-hover:whitespace-normal group-hover:overflow-visible group-hover:text-clip ${
+                                                    <div className={`text-xs whitespace-nowrap ${
                                                         isSelected ? 'text-sky-600/70 font-normal' : 'text-gray-500 font-normal'
                                                     }`}>
                                                         {option.secondaryLabel}
                                                     </div>
                                                 )}
-                                                <div className="truncate group-hover:whitespace-normal group-hover:overflow-visible group-hover:text-clip">
+                                                <div className="whitespace-nowrap">
                                                     {option.label}
                                                 </div>
                                             </div>

@@ -33,7 +33,7 @@ export type IssueFilterCriteria = {
   scheduleDateRelative: DateRangeRelativePreset | '';
   /**
    * true のとき開始・終了期間指定ありでも、開始・終了とも未設定のチケットを
-   * 期間重なりと OR で含める（省略時・false は従来どおり除外）
+   * 期間重なりと OR で含める（省略時・false は除外。開始のみ／終了のみは開区間として判定）
    */
   includeUnscheduled: boolean;
 };
@@ -77,9 +77,10 @@ export function isIssueUnscheduled(
 }
 
 /**
- * チケットの開始日〜終了日と、指定期間が一部でも重なるか。
+ * チケットの開始日〜終了日と、指定期間が一部でも重なるか（端点含む）。
  * - フィルタ片側のみ: 他端は無限として扱う
- * - チケット片側のみ: その日を点（開始＝終了）として扱う
+ * - チケット開始のみ: [開始, +∞)（進行中を「今日」などに含める）
+ * - チケット終了のみ: (-∞, 終了]
  * - チケット両方未設定: 重ならない（`includeUnscheduled` は呼び出し側で OR）
  */
 export function overlapsScheduleRange(
@@ -94,11 +95,9 @@ export function overlapsScheduleRange(
   const end = toDateOnly(issueEnd);
   if (!start && !end) return false;
 
-  const issueFrom = start ?? end!;
-  const issueTo = end ?? start!;
-
-  if (rangeEnd && issueFrom > rangeEnd) return false;
-  if (rangeStart && issueTo < rangeStart) return false;
+  // 未設定側は無限として交差判定
+  if (rangeEnd && start != null && start > rangeEnd) return false;
+  if (rangeStart && end != null && end < rangeStart) return false;
   return true;
 }
 

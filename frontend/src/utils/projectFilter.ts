@@ -54,9 +54,15 @@ function projectSearchHaystack(project: Project): string {
   return parts.join('\n').toLowerCase();
 }
 
+/** フリーワード（名前・識別子・説明・企業・親・関連企業の部分一致） */
+export function matchesProjectSearchQuery(project: Project, searchQuery: string): boolean {
+  const q = normalizeSearchQuery(searchQuery);
+  if (!q) return true;
+  return projectSearchHaystack(project).includes(q);
+}
+
 export function matchesProjectFilter(project: Project, criteria: ProjectFilterCriteria): boolean {
-  const q = normalizeSearchQuery(criteria.searchQuery);
-  if (q && !projectSearchHaystack(project).includes(q)) {
+  if (!matchesProjectSearchQuery(project, criteria.searchQuery)) {
     return false;
   }
 
@@ -130,3 +136,18 @@ export function filterProjects(projects: Project[], criteria: ProjectFilterCrite
 export function filteredProjectIdSet(projects: Project[], criteria: ProjectFilterCriteria): Set<number> {
   return new Set(filterProjects(projects, criteria).map((p) => p.id));
 }
+
+export {
+  filterProjectsByFormula,
+  filteredProjectIdSetByFormula,
+  filterIssuesByFormula,
+  filterIssuesByFormulaClient,
+  extractIssueFilterFromFormula,
+  matchesProjectFormula,
+  matchesIssueFormula,
+  parseProjectFormula,
+  flatCriteriaToFormula,
+  resolveProjectFormulaFromSaved,
+  resolveProjectListFilterFromSaved,
+  splitSearchQueryFromFormula,
+} from './projectFilterFormula';

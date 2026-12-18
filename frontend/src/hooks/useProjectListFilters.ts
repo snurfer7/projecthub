@@ -1,8 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  defaultProjectFilterCriteria,
-  type ProjectFilterCriteria,
-} from '../utils/projectFilter';
 import { defaultIssueFilterCriteria, type IssueFilterCriteria } from '../utils/issueFilter';
 import {
   PROJECT_LIST_RESET_EVENT,
@@ -22,8 +18,11 @@ export function useProjectListFilters(initialViewMode?: ProjectListViewMode) {
   const [viewMode, setViewMode] = useState<ProjectListViewMode>(
     () => initialViewMode ?? persisted?.viewMode ?? defaults.viewMode,
   );
-  const [projectFilter, setProjectFilter] = useState<ProjectFilterCriteria>(
-    () => persisted?.projectFilter ?? defaults.projectFilter,
+  const [searchQuery, setSearchQuery] = useState<string>(
+    () => persisted?.searchQuery ?? defaults.searchQuery,
+  );
+  const [projectFormula, setProjectFormula] = useState<string>(
+    () => persisted?.projectFormula ?? defaults.projectFormula,
   );
   const [issueFilter, setIssueFilter] = useState<IssueFilterCriteria>(
     () => persisted?.issueFilter ?? defaults.issueFilter,
@@ -46,7 +45,8 @@ export function useProjectListFilters(initialViewMode?: ProjectListViewMode) {
       const payload: PersistedProjectList = {
         v: 1,
         viewMode,
-        projectFilter,
+        searchQuery,
+        projectFormula,
         issueFilter,
         ganttZoom,
         showEmptyProjects,
@@ -57,13 +57,23 @@ export function useProjectListFilters(initialViewMode?: ProjectListViewMode) {
     } catch {
       // ignore quota / private mode
     }
-  }, [viewMode, projectFilter, issueFilter, ganttZoom, showEmptyProjects, listSort, issueSort]);
+  }, [
+    viewMode,
+    searchQuery,
+    projectFormula,
+    issueFilter,
+    ganttZoom,
+    showEmptyProjects,
+    listSort,
+    issueSort,
+  ]);
 
   useEffect(() => {
     const onReset = () => {
       const d = defaultPersistedProjectList();
       setViewMode(d.viewMode);
-      setProjectFilter(d.projectFilter);
+      setSearchQuery(d.searchQuery);
+      setProjectFormula(d.projectFormula);
       setIssueFilter(d.issueFilter);
       setGanttZoom(d.ganttZoom);
       setShowEmptyProjects(d.showEmptyProjects);
@@ -75,15 +85,12 @@ export function useProjectListFilters(initialViewMode?: ProjectListViewMode) {
   }, []);
 
   const resetProjectFilter = useCallback(() => {
-    setProjectFilter(defaultProjectFilterCriteria());
+    setSearchQuery('');
+    setProjectFormula('');
   }, []);
 
   const resetIssueFilter = useCallback(() => {
     setIssueFilter(defaultIssueFilterCriteria());
-  }, []);
-
-  const updateProjectFilter = useCallback((patch: Partial<ProjectFilterCriteria>) => {
-    setProjectFilter((prev) => ({ ...prev, ...patch }));
   }, []);
 
   const updateIssueFilter = useCallback((patch: Partial<IssueFilterCriteria>) => {
@@ -93,9 +100,10 @@ export function useProjectListFilters(initialViewMode?: ProjectListViewMode) {
   return {
     viewMode,
     setViewMode,
-    projectFilter,
-    setProjectFilter,
-    updateProjectFilter,
+    searchQuery,
+    setSearchQuery,
+    projectFormula,
+    setProjectFormula,
     resetProjectFilter,
     issueFilter,
     setIssueFilter,

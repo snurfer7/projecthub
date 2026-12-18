@@ -275,7 +275,7 @@ Base URL: `/api`（認証が必要なエンドポイントは `Authorization: Be
   "viewMode": "list",
   "name": "有効プロジェクトのみ",
   "isDefault": true,
-  "filter": { "projectFilter": { ... }, "issueFilter": { ... }, "listSort": [{ "key": "name", "direction": "asc" }], "issueSort": [{ "key": "id", "direction": "asc" }] },
+  "filter": { "searchQuery": "インフラ", "projectFormula": "[プロジェクト．ステータス] = active", "issueFilter": { ... }, "listSort": [{ "key": "name", "direction": "asc" }], "issueSort": [{ "key": "id", "direction": "asc" }] },
   "createdAt": "...",
   "updatedAt": "..."
 }

@@ -25,8 +25,14 @@ import TimeRecordTree from '../components/TimeRecordTree';
 import { useAuth } from '../hooks/useAuth';
 import { usePermissions } from '../hooks/usePermissions';
 import { useProjectListFilters } from '../hooks/useProjectListFilters';
-import { filterProjects, filteredProjectIdSet } from '../utils/projectFilter';
-import { filterIssues, filterIssuesByProjectIds } from '../utils/issueFilter';
+import {
+  extractIssueFilterFromFormula,
+  filterProjectsByFormula,
+  filteredProjectIdSetByFormula,
+  filterIssuesByFormulaClient,
+  resolveProjectListFilterFromSaved,
+} from '../utils/projectFilter';
+import { filterIssuesByProjectIds } from '../utils/issueFilter';
 import { buildIssueListQueryParams } from '../utils/issueListQueryParams';
 import { isLeafIssue } from '../utils/issueTree';
 import {
@@ -73,9 +79,10 @@ export default function ProjectListPage() {
   const {
     viewMode,
     setViewMode,
-    projectFilter,
-    setProjectFilter,
-    updateProjectFilter,
+    searchQuery,
+    setSearchQuery,
+    projectFormula,
+    setProjectFormula,
     resetProjectFilter,
     issueFilter,
     setIssueFilter,
@@ -172,78 +179,24 @@ export default function ProjectListPage() {
     [ganttDate],
   );
 
-  /** 保存済み検索条件を画面状態に反映する（相対指定の日付は再計算。時間タブでは期限を使わず開始・終了期間を使う） */
+  /** 数式から API 用チケット条件を同期 */
+  useEffect(() => {
+    setIssueFilter(extractIssueFilterFromFormula(projectFormula));
+  }, [projectFormula, setIssueFilter]);
+
+  /** 保存済み検索条件を画面状態に反映する（相対指定の日付は再計算） */
   const applyFilter = useCallback(
     (search: SavedSearch) => {
       const f = search.filter;
-      if (f.projectFilter) {
-        const savedProject = f.projectFilter;
-        setProjectFilter((prev) => {
-          const next = { ...prev, ...savedProject };
-          next.memberIds = savedProject.memberIds ?? [];
-          next.memberGroupIds = savedProject.memberGroupIds ?? [];
-          next.memberGroupMemberIds = savedProject.memberGroupMemberIds ?? [];
-          if (next.dueDateMode === 'relative' && isDateRangeRelativePreset(next.dueDateRelative)) {
-            const range = resolveRelativeDateRange(next.dueDateRelative);
-            next.dueDateStart = range.start;
-            next.dueDateEnd = range.end;
-          } else if (savedProject.dueDateMode === 'direct' || savedProject.dueDateStart !== undefined) {
-            next.dueDateMode = 'direct';
-            next.dueDateRelative = '';
-            next.dueDateStart = savedProject.dueDateStart ?? '';
-            next.dueDateEnd = savedProject.dueDateEnd ?? '';
-          }
-          return next;
-        });
-      }
-      if (f.issueFilter) {
-        const savedIssue = f.issueFilter;
-        setIssueFilter((prev) => {
-          const next = { ...prev, ...savedIssue };
-          next.assignedToGroupMemberIds = [];
-          next.includeUnassigned = savedIssue.includeUnassigned === true;
-          next.includeUnscheduled = savedIssue.includeUnscheduled === true;
-          if (viewMode === 'time') {
-            next.dueDateStart = '';
-            next.dueDateEnd = '';
-            next.dueDateMode = 'direct';
-            next.dueDateRelative = '';
-          }
-          if (viewMode === 'gantt' || viewMode === 'kanban') {
-            if (next.dueDateMode === 'relative' && isDateRangeRelativePreset(next.dueDateRelative)) {
-              const range = resolveRelativeDateRange(next.dueDateRelative);
-              next.dueDateStart = range.start;
-              next.dueDateEnd = range.end;
-            } else if (savedIssue.dueDateMode === 'direct' || savedIssue.dueDateStart !== undefined) {
-              next.dueDateMode = 'direct';
-              next.dueDateRelative = '';
-              next.dueDateStart = savedIssue.dueDateStart ?? '';
-              next.dueDateEnd = savedIssue.dueDateEnd ?? '';
-            }
-          }
-          if (viewMode === 'gantt' || viewMode === 'kanban' || viewMode === 'time') {
-            if (next.scheduleDateMode === 'relative' && isDateRangeRelativePreset(next.scheduleDateRelative)) {
-              const range = resolveRelativeDateRange(next.scheduleDateRelative);
-              next.scheduleDateStart = range.start;
-              next.scheduleDateEnd = range.end;
-            } else if (
-              savedIssue.scheduleDateMode === 'direct' ||
-              savedIssue.scheduleDateStart !== undefined
-            ) {
-              next.scheduleDateMode = 'direct';
-              next.scheduleDateRelative = '';
-              next.scheduleDateStart = savedIssue.scheduleDateStart ?? '';
-              next.scheduleDateEnd = savedIssue.scheduleDateEnd ?? '';
-            }
-          } else {
-            next.scheduleDateStart = '';
-            next.scheduleDateEnd = '';
-            next.scheduleDateMode = 'direct';
-            next.scheduleDateRelative = '';
-            next.includeUnscheduled = false;
-          }
-          return next;
-        });
+      if (
+        f.searchQuery !== undefined ||
+        f.projectFormula !== undefined ||
+        f.projectFilter ||
+        f.issueFilter
+      ) {
+        const resolved = resolveProjectListFilterFromSaved(f);
+        setSearchQuery(resolved.searchQuery);
+        setProjectFormula(resolved.projectFormula);
       }
       if (f.ganttZoom) setGanttZoom(f.ganttZoom);
       if (f.showEmptyProjects !== undefined) setShowEmptyProjects(f.showEmptyProjects);
@@ -352,7 +305,14 @@ export default function ProjectListPage() {
       }
       setActiveSavedSearchId(search.id);
     },
-    [setProjectFilter, setIssueFilter, setGanttZoom, setShowEmptyProjects, setListSort, setIssueSort, viewMode],
+    [
+      setSearchQuery,
+      setProjectFormula,
+      setGanttZoom,
+      setShowEmptyProjects,
+      setListSort,
+      setIssueSort,
+    ],
   );
 
   /** 保存済み検索のデフォルトを自動適用（表示モード切替時）。古い応答は破棄する */
@@ -756,8 +716,8 @@ export default function ProjectListPage() {
   };
 
   const filteredProjects = useMemo(
-    () => filterProjects(projects, projectFilter),
-    [projects, projectFilter],
+    () => filterProjectsByFormula(projects, projectFormula, searchQuery),
+    [projects, projectFormula, searchQuery],
   );
 
   const listDisplayRows = useMemo(
@@ -775,8 +735,8 @@ export default function ProjectListPage() {
   };
 
   const projectIds = useMemo(
-    () => filteredProjectIdSet(projects, projectFilter),
-    [projects, projectFilter],
+    () => filteredProjectIdSetByFormula(projects, projectFormula, searchQuery),
+    [projects, projectFormula, searchQuery],
   );
 
   const filteredGanttProjects = useMemo(
@@ -786,18 +746,12 @@ export default function ProjectListPage() {
 
   const filteredGanttIssues = useMemo(() => {
     // トラッカー／ステータス／担当者は API 側で絞り込み済み（祖先補完あり）。
-    // 未割当を含むときだけ担当者条件をクライアントで OR 判定する。
-    const criteria = {
-      ...issueFilter,
-      trackerIds: [] as (number | string)[],
-      statusIds: [] as (number | string)[],
-      assignedToIds: issueFilter.includeUnassigned ? issueFilter.assignedToIds : [],
-      assignedToGroupIds: issueFilter.includeUnassigned ? issueFilter.assignedToGroupIds : [],
-      assignedToGroupMemberIds: [] as (number | string)[],
-      includeUnassigned: issueFilter.includeUnassigned === true,
-    };
-    return filterIssues(filterIssuesByProjectIds(ganttIssues, projectIds), criteria);
-  }, [ganttIssues, projectIds, issueFilter]);
+    // 期限・開始終了・未割当 OR などは数式でクライアント判定。
+    return filterIssuesByFormulaClient(
+      filterIssuesByProjectIds(ganttIssues, projectIds),
+      projectFormula,
+    );
+  }, [ganttIssues, projectIds, projectFormula]);
 
   const ganttDisplayProjectCount = useMemo(() => {
     if (showEmptyProjects) return filteredGanttProjects.length;
@@ -811,32 +765,17 @@ export default function ProjectListPage() {
   );
 
   const kanbanFilteredIssues = useMemo(() => {
-    const criteria = {
-      ...issueFilter,
-      trackerIds: [] as (number | string)[],
-      statusIds: [] as (number | string)[],
-      assignedToIds: issueFilter.includeUnassigned ? issueFilter.assignedToIds : [],
-      assignedToGroupIds: issueFilter.includeUnassigned ? issueFilter.assignedToGroupIds : [],
-      assignedToGroupMemberIds: [] as (number | string)[],
-      includeUnassigned: issueFilter.includeUnassigned === true,
-    };
-    return filterIssues(kanbanProjectIssues, criteria).filter((issue) => isLeafIssue(issue, kanbanProjectIssues));
-  }, [kanbanProjectIssues, issueFilter]);
+    return filterIssuesByFormulaClient(kanbanProjectIssues, projectFormula).filter((issue) =>
+      isLeafIssue(issue, kanbanProjectIssues),
+    );
+  }, [kanbanProjectIssues, projectFormula]);
 
   const timeFilteredIssues = useMemo(() => {
-    const criteria = {
-      ...issueFilter,
-      trackerIds: [] as (number | string)[],
-      statusIds: [] as (number | string)[],
-      assignedToIds: issueFilter.includeUnassigned ? issueFilter.assignedToIds : [],
-      assignedToGroupIds: issueFilter.includeUnassigned ? issueFilter.assignedToGroupIds : [],
-      assignedToGroupMemberIds: [] as (number | string)[],
-      includeUnassigned: issueFilter.includeUnassigned === true,
-      dueDateStart: '',
-      dueDateEnd: '',
-    };
-    return filterIssues(filterIssuesByProjectIds(timeIssues, projectIds), criteria);
-  }, [timeIssues, projectIds, issueFilter]);
+    return filterIssuesByFormulaClient(
+      filterIssuesByProjectIds(timeIssues, projectIds),
+      projectFormula,
+    );
+  }, [timeIssues, projectIds, projectFormula]);
 
   const ganttDisplayIssueCount = filteredGanttIssues.length;
 
@@ -892,14 +831,14 @@ export default function ProjectListPage() {
       <ProjectListFilterPanel
         viewMode={viewMode}
         companies={filterCompanies}
-        projectFilter={projectFilter}
-        onProjectFilterChange={(patch) => {
-          updateProjectFilter(patch);
+        searchQuery={searchQuery}
+        onSearchQueryChange={(next) => {
+          setSearchQuery(next);
           setActiveSavedSearchId(null);
         }}
-        issueFilter={issueFilter}
-        onIssueFilterChange={(patch) => {
-          updateIssueFilter(patch);
+        projectFormula={projectFormula}
+        onProjectFormulaChange={(next) => {
+          setProjectFormula(next);
           setActiveSavedSearchId(null);
         }}
         ganttZoom={ganttZoom}

@@ -1,8 +1,9 @@
-import {
-  defaultProjectFilterCriteria,
-  type ProjectFilterCriteria,
-} from './projectFilter';
 import { defaultIssueFilterCriteria, type IssueFilterCriteria } from './issueFilter';
+import {
+  flatCriteriaToFormula,
+  splitSearchQueryFromFormula,
+} from './projectFilterFormula';
+import { type ProjectFilterCriteria } from './projectFilter';
 import {
   DEFAULT_PROJECT_LIST_SORT,
   createSortEntry,
@@ -37,7 +38,12 @@ export type ProjectListViewMode = 'list' | 'gantt' | 'kanban' | 'time';
 export type PersistedProjectList = {
   v: 1;
   viewMode: ProjectListViewMode;
-  projectFilter: ProjectFilterCriteria;
+  /** フリーワード（名前・識別子・説明・企業などの部分一致） */
+  searchQuery: string;
+  /** プロジェクト条件のテキスト数式（正） */
+  projectFormula: string;
+  /** @deprecated 旧セッション互換。読み込み時のみ参照 */
+  projectFilter?: ProjectFilterCriteria;
   issueFilter: IssueFilterCriteria;
   ganttZoom: 'day' | 'month' | 'year';
   /** ガント: チケットなしのプロジェクトを表示するか */
@@ -51,7 +57,8 @@ export type PersistedProjectList = {
 export function defaultPersistedProjectList(): Omit<PersistedProjectList, 'v'> {
   return {
     viewMode: 'list',
-    projectFilter: defaultProjectFilterCriteria(),
+    searchQuery: '',
+    projectFormula: '',
     issueFilter: defaultIssueFilterCriteria(),
     ganttZoom: 'day',
     showEmptyProjects: true,
@@ -242,21 +249,34 @@ function parseIssueFilter(o: unknown): IssueFilterCriteria | null {
 
 export function readPersistedProjectList(): Omit<PersistedProjectList, 'v'> | null {
   try {
-    const raw = sessionStorage.getItem(PROJECT_LIST_STORAGE_KEY);
-    if (!raw) return null;
-    const o = JSON.parse(raw) as PersistedProjectList & {
+    const stored = sessionStorage.getItem(PROJECT_LIST_STORAGE_KEY);
+    if (!stored) return null;
+    const o = JSON.parse(stored) as PersistedProjectList & {
+      projectFormula?: unknown;
       listSortKey?: unknown;
       listSortDirection?: unknown;
     };
     if (o?.v !== 1) return null;
     if (!isViewMode(o.viewMode)) return null;
-    const projectFilter = parseProjectFilter(o.projectFilter);
     const issueFilter = parseIssueFilter(o.issueFilter);
-    if (!projectFilter || !issueFilter) return null;
+    if (!issueFilter) return null;
     if (!isGanttZoom(o.ganttZoom)) return null;
+    let projectFormula = '';
+    let searchQuery = typeof o.searchQuery === 'string' ? o.searchQuery : '';
+    if (typeof o.projectFormula === 'string') {
+      projectFormula = o.projectFormula;
+    } else {
+      const legacy = parseProjectFilter(o.projectFilter);
+      projectFormula = legacy ? flatCriteriaToFormula(legacy) : '';
+      if (!searchQuery && legacy?.searchQuery) searchQuery = legacy.searchQuery;
+    }
+    const split = splitSearchQueryFromFormula(projectFormula);
+    projectFormula = split.formula;
+    if (!searchQuery.trim() && split.searchQuery) searchQuery = split.searchQuery;
     return {
       viewMode: o.viewMode,
-      projectFilter,
+      searchQuery,
+      projectFormula,
       issueFilter,
       ganttZoom: o.ganttZoom,
       showEmptyProjects: typeof o.showEmptyProjects === 'boolean' ? o.showEmptyProjects : true,

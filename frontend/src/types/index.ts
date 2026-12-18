@@ -578,6 +578,11 @@ export interface SystemSetting {
 export type ProjectListViewMode = 'list' | 'gantt' | 'kanban' | 'time';
 
 export interface SavedSearchFilter {
+  /** フリーワード（名前・識別子・説明・企業などの部分一致） */
+  searchQuery?: string;
+  /** プロジェクト条件のテキスト数式（正）。無い場合は旧 projectFilter から生成 */
+  projectFormula?: string;
+  /** @deprecated 旧保存互換。読み込み時のみ参照 */
   projectFilter?: {
     searchQuery: string;
     companyIds: (number | string)[];
