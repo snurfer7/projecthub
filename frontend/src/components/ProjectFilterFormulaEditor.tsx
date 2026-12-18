@@ -24,6 +24,7 @@ import {
   insertFieldAtOffset,
   insertFormulaFragment,
   insertOperatorAtOffset,
+  isDateFormulaFieldKey,
   isTextFormulaField,
   moveFormulaRange,
   parseProjectFormula,
@@ -43,7 +44,7 @@ import DateInput from './DateInput';
 import Portal from './Portal';
 
 function isDateFormulaField(field: FormulaFieldKey): boolean {
-  return field === 'project.dueDate' || field === 'issue.dueDate' || field === 'issue.schedule';
+  return isDateFormulaFieldKey(field);
 }
 
 function spanDateMode(span: FormulaConditionSpan): 'relative' | 'direct' {
@@ -215,7 +216,7 @@ function formatValueLabels(
       if (v === SELF_COMPANY_FILTER_VALUE) return '自社';
       return companies.find((c) => String(c.id) === v)?.name ?? v;
     }
-    if (field === 'project.member' || field === 'issue.assignee') {
+    if (field === 'project.member' || field === 'issue.assignee' || field === 'time.user') {
       if (v === UNASSIGNED_ASSIGNEE_VALUE) return '未割当';
       const opt = memberOptions.find((o) => String(o.value) === v);
       return opt ? (opt.isGroupHeader ? `グループ: ${opt.label}` : opt.label) : v;
@@ -275,6 +276,8 @@ interface ProjectFilterFormulaEditorProps {
   showProjectFields?: boolean;
   /** チケット項目セクションを出すか（一覧表示では false） */
   showIssueFields?: boolean;
+  /** 時間記録項目セクションを出すか（時間タブのみ true） */
+  showTimeFields?: boolean;
 }
 
 /** 幅固定の挿入ポイント（アクティブ時もサイズを変えない＝点滅防止） */
@@ -358,6 +361,7 @@ export default function ProjectFilterFormulaEditor({
   issueStatuses,
   showProjectFields = true,
   showIssueFields = true,
+  showTimeFields = false,
 }: ProjectFilterFormulaEditorProps) {
   const [dragOver, setDragOver] = useState(false);
   const [dropInsertOffset, setDropInsertOffset] = useState<number | null>(null);
@@ -441,7 +445,12 @@ export default function ProjectFilterFormulaEditor({
       }
 
       if (payload.kind === 'field') {
-        if (!showIssueFields && fieldScope(payload.key) === 'issue') {
+        const scope = fieldScope(payload.key);
+        if (
+          (!showIssueFields && scope === 'issue') ||
+          (!showTimeFields && scope === 'time') ||
+          (!showProjectFields && scope === 'project')
+        ) {
           formulaDropSucceeded = false;
           activeFormulaDrag = null;
           return;
@@ -462,7 +471,7 @@ export default function ProjectFilterFormulaEditor({
       );
       activeFormulaDrag = null;
     },
-    [onChange, setInsertOffset, showIssueFields, value],
+    [onChange, setInsertOffset, showIssueFields, showProjectFields, showTimeFields, value],
   );
 
   const handleSurfaceDragOver = useCallback(
@@ -594,6 +603,7 @@ export default function ProjectFilterFormulaEditor({
       case 'project.company':
         return companyOptions;
       case 'project.member':
+      case 'time.user':
         return memberOptions.filter((o) => !o.isGroupLabel && String(o.value) !== '__ungrouped__');
       case 'issue.assignee':
         return [
@@ -759,7 +769,9 @@ export default function ProjectFilterFormulaEditor({
       ? 220
       : isDateFormulaField(activeSpan?.field ?? 'project.text')
         ? 560
-        : activeSpan?.field === 'issue.assignee' || activeSpan?.field === 'project.member'
+        : activeSpan?.field === 'issue.assignee' ||
+            activeSpan?.field === 'project.member' ||
+            activeSpan?.field === 'time.user'
           ? 420
           : 340;
 
@@ -781,6 +793,9 @@ export default function ProjectFilterFormulaEditor({
         )}
         {showIssueFields && (
           <FieldSection title="チケット" scope="issue" onInsertField={insertField} />
+        )}
+        {showTimeFields && (
+          <FieldSection title="時間記録" scope="time" onInsertField={insertField} />
         )}
         <fieldset className="min-w-0 rounded-md border border-slate-200 px-1.5 py-1.5">
           <legend className="px-1 text-[11px] font-medium text-slate-600 leading-none">演算</legend>

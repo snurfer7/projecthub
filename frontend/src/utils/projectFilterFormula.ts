@@ -4,6 +4,7 @@ import {
   isDateRangeRelativePreset,
   relativePresetLabel,
   type DateRangeRelativePreset,
+  type DateRangeSpecifyMode,
 } from './dateRangeSpecify';
 import {
   SELF_COMPANY_FILTER_VALUE,
@@ -20,8 +21,8 @@ import {
 } from './issueFilter';
 import { issueHasAssigneeUser, isIssueUnassigned } from './issueAssignees';
 
-/** セクション（プロジェクト / チケット） */
-export type FormulaScope = 'project' | 'issue';
+/** セクション（プロジェクト / チケット / 時間記録） */
+export type FormulaScope = 'project' | 'issue' | 'time';
 
 /**
  * 内部キー。表示は `プロジェクト．企業` のようにスコープ付き。
@@ -38,7 +39,9 @@ export type FormulaFieldKey =
   | 'issue.status'
   | 'issue.assignee'
   | 'issue.dueDate'
-  | 'issue.schedule';
+  | 'issue.schedule'
+  | 'time.user'
+  | 'time.spentOn';
 
 /** 部分一致（~）のテキスト系項目 */
 export function isTextFormulaField(field: FormulaFieldKey): boolean {
@@ -73,6 +76,8 @@ export const FORMULA_FIELD_DEFS: FormulaFieldDef[] = [
   { key: 'issue.assignee', scope: 'issue', scopeLabel: 'チケット', shortLabel: '担当者', displayLabel: `チケット${FIELD_SCOPE_SEP}担当者` },
   { key: 'issue.dueDate', scope: 'issue', scopeLabel: 'チケット', shortLabel: '期限', displayLabel: `チケット${FIELD_SCOPE_SEP}期限` },
   { key: 'issue.schedule', scope: 'issue', scopeLabel: 'チケット', shortLabel: '開始終了', displayLabel: `チケット${FIELD_SCOPE_SEP}開始終了` },
+  { key: 'time.user', scope: 'time', scopeLabel: '時間記録', shortLabel: '記録者', displayLabel: `時間記録${FIELD_SCOPE_SEP}記録者` },
+  { key: 'time.spentOn', scope: 'time', scopeLabel: '時間記録', shortLabel: '記録日', displayLabel: `時間記録${FIELD_SCOPE_SEP}記録日` },
 ];
 
 /** 表示ラベル解決用（パレット外の project.text 含む） */
@@ -89,6 +94,8 @@ const ALL_FIELD_LABELS: Record<FormulaFieldKey, string> = {
   'issue.assignee': `チケット${FIELD_SCOPE_SEP}担当者`,
   'issue.dueDate': `チケット${FIELD_SCOPE_SEP}期限`,
   'issue.schedule': `チケット${FIELD_SCOPE_SEP}開始終了`,
+  'time.user': `時間記録${FIELD_SCOPE_SEP}記録者`,
+  'time.spentOn': `時間記録${FIELD_SCOPE_SEP}記録日`,
 };
 
 /** 表示名・短縮名・英語キー → FormulaFieldKey */
@@ -128,6 +135,10 @@ const FIELD_RESOLVE_MAP: Record<string, FormulaFieldKey> = (() => {
   map.tracker = 'issue.tracker';
   map.assignee = 'issue.assignee';
   map.schedule = 'issue.schedule';
+  map.user = 'time.user';
+  map.spentOn = 'time.spentOn';
+  map['記録者'] = 'time.user';
+  map['記録日'] = 'time.spentOn';
   return map;
 })();
 
@@ -141,13 +152,24 @@ export function fieldDisplayLabel(key: FormulaFieldKey): string {
 }
 
 export function fieldScope(key: FormulaFieldKey): FormulaScope {
-  return key.startsWith('issue.') ? 'issue' : 'project';
+  if (key.startsWith('issue.')) return 'issue';
+  if (key.startsWith('time.')) return 'time';
+  return 'project';
+}
+
+export function isDateFormulaFieldKey(key: FormulaFieldKey): boolean {
+  return (
+    key === 'project.dueDate' ||
+    key === 'issue.dueDate' ||
+    key === 'issue.schedule' ||
+    key === 'time.spentOn'
+  );
 }
 
 /** DnD 時の初期断片。日付項目は相対指定（今日）をデフォルトにする */
 export function defaultFieldFormula(key: FormulaFieldKey): string {
   if (isTextFormulaField(key)) return `${formatFieldRef(key)} ~ ""`;
-  if (key === 'project.dueDate' || key === 'issue.dueDate' || key === 'issue.schedule') {
+  if (isDateFormulaFieldKey(key)) {
     return formatDateFieldCondition(key, { mode: 'relative', relative: 'today' });
   }
   return `${formatFieldRef(key)} = 0`;
@@ -313,7 +335,7 @@ export function formatConditionFormula(
     return `${ref} ${op} ${escapeFormulaString(values[0] ?? '')}`;
   }
   const cleaned = values.map((v) => String(v).trim()).filter((v) => v !== '');
-  const isDateField = field === 'project.dueDate' || field === 'issue.dueDate' || field === 'issue.schedule';
+  const isDateField = isDateFormulaFieldKey(field);
   if (cleaned.length === 0 || (cleaned.length === 1 && cleaned[0] === '0' && !isDateField)) {
     const emptyOp = opts?.op === '!=' ? '!=' : '=';
     return `${ref} ${emptyOp} 0`;
@@ -754,7 +776,8 @@ export function compareOpChoicesForField(field: FormulaFieldKey): CompareOpChoic
     field === 'project.member' ||
     field === 'issue.tracker' ||
     field === 'issue.status' ||
-    field === 'issue.assignee'
+    field === 'issue.assignee' ||
+    field === 'time.user'
   ) {
     return [
       { op: '=', label: '一致' },
@@ -921,6 +944,122 @@ function matchSchedule(issue: Issue, values: string[], op?: CompareOp, singleVal
 
 type EvalMode = 'project' | 'issue' | 'issue-client';
 
+/** 数式評価用の時間記録（グループ展開済み userId で照合） */
+export type FormulaTimeEntry = {
+  id: number;
+  issueId?: number | null;
+  projectId: number;
+  userId: number;
+  spentOn: string;
+};
+
+type EvalContext = {
+  /** 時間記録条件を束縛する1件。未指定時は時間記録 leaf は false（プロジェクト単独評価では無視＝true） */
+  timeEntry?: FormulaTimeEntry | null;
+  /** `g:{groupId}` → 所属ユーザー ID */
+  groupMemberIds?: Map<string, Set<number>>;
+};
+
+function buildGroupMemberIdMap(
+  groups: { id: number; members: { userId: number }[] }[],
+): Map<string, Set<number>> {
+  const map = new Map<string, Set<number>>();
+  for (const g of groups) {
+    map.set(String(g.id), new Set(g.members.map((m) => m.userId)));
+  }
+  return map;
+}
+
+function matchTimeUser(
+  userId: number,
+  values: string[],
+  op: CompareOp,
+  groupMemberIds: Map<string, Set<number>> | undefined,
+): boolean {
+  const hit = values.some((raw) => {
+    const v = raw.trim();
+    if (!v || v === '0') return false;
+    const g = /^g:(.+)$/i.exec(v);
+    if (g) return groupMemberIds?.get(String(g[1]))?.has(userId) ?? false;
+    return String(userId) === v;
+  });
+  return op === '!=' ? !hit : hit;
+}
+
+function matchTimeSpentOn(
+  spentOn: string,
+  values: string[],
+  op?: CompareOp,
+  singleValue?: string,
+): boolean {
+  const day = spentOn.slice(0, 10);
+  if (!day) return false;
+  if (op === '>=' || op === '<=') {
+    const v = (singleValue ?? values[0] ?? '').slice(0, 10);
+    if (!v) return false;
+    if (op === '>=') return day >= v;
+    return day <= v;
+  }
+  if (values.length === 0) return true;
+  const constraint = resolveDateConstraint(values);
+  if (constraint.kind === 'relative') {
+    const range = effectiveDateRange('relative', constraint.preset, '', '');
+    if (range.start && day < range.start) return false;
+    if (range.end && day > range.end) return false;
+    return true;
+  }
+  if (constraint.kind === 'range') {
+    if (constraint.start && day < constraint.start) return false;
+    if (constraint.end && day > constraint.end) return false;
+    return true;
+  }
+  return false;
+}
+
+function matchTimeLeaf(
+  entry: FormulaTimeEntry,
+  field: FormulaFieldKey,
+  kind: 'compare' | 'in',
+  op: CompareOp | null,
+  values: string[],
+  groupMemberIds: Map<string, Set<number>> | undefined,
+): boolean {
+  if (field === 'time.user') {
+    const cmpOp = op ?? '=';
+    if (kind === 'compare') {
+      return matchTimeUser(entry.userId, [values[0] ?? ''], cmpOp, groupMemberIds);
+    }
+    return matchTimeUser(entry.userId, values, '=', groupMemberIds);
+  }
+  if (field === 'time.spentOn') {
+    if (kind === 'compare') {
+      const cmpOp = op ?? '=';
+      const value = values[0] ?? '';
+      if (cmpOp === '>=' || cmpOp === '<=') {
+        return matchTimeSpentOn(entry.spentOn, [value], cmpOp, value);
+      }
+      return matchTimeSpentOn(entry.spentOn, [value]);
+    }
+    return matchTimeSpentOn(entry.spentOn, values);
+  }
+  return false;
+}
+
+function astHasTimeField(ast: FormulaAst): boolean {
+  switch (ast.type) {
+    case 'and':
+    case 'or':
+      return astHasTimeField(ast.left) || astHasTimeField(ast.right);
+    case 'not':
+      return astHasTimeField(ast.expr);
+    case 'compare':
+    case 'in':
+      return fieldScope(ast.field) === 'time';
+    default:
+      return false;
+  }
+}
+
 function evalLeaf(
   mode: EvalMode,
   project: Project | null,
@@ -929,11 +1068,27 @@ function evalLeaf(
   kind: 'compare' | 'in',
   op: CompareOp | null,
   values: string[],
+  ctx?: EvalContext,
 ): boolean {
   const scope = fieldScope(field);
-  // 他スコープの条件は true（セクション横断は AND で独立に効かせる）
-  if (mode === 'project' && scope === 'issue') return true;
-  if ((mode === 'issue' || mode === 'issue-client') && scope === 'project') return true;
+
+  // プロジェクト単独評価ではチケット／時間記録条件を無視（AND で独立適用）
+  if (mode === 'project' && scope !== 'project') return true;
+
+  // 時間記録: 束縛エントリがあれば照合。無ければ false（OR で全件通過しない）
+  if (scope === 'time') {
+    if (mode === 'project') return true;
+    if (!ctx?.timeEntry) return false;
+    return matchTimeLeaf(ctx.timeEntry, field, kind, op, values, ctx.groupMemberIds);
+  }
+
+  // チケット評価でプロジェクト条件: project が渡されていれば評価（横断 OR 用）。無ければ無視
+  if ((mode === 'issue' || mode === 'issue-client') && scope === 'project') {
+    if (!project) return true;
+    // fall through to project field handling below
+  } else if ((mode === 'issue' || mode === 'issue-client') && scope !== 'issue') {
+    return true;
+  }
 
   // API でトラッカー／ステータス／担当者を絞り込み済みのとき（祖先補完あり）
   if (mode === 'issue-client') {
@@ -1021,22 +1176,25 @@ function evaluateAst(
   project: Project | null,
   issue: Issue | null,
   ast: FormulaAst,
+  ctx?: EvalContext,
 ): boolean {
   switch (ast.type) {
     case 'and':
       return (
-        evaluateAst(mode, project, issue, ast.left) && evaluateAst(mode, project, issue, ast.right)
+        evaluateAst(mode, project, issue, ast.left, ctx) &&
+        evaluateAst(mode, project, issue, ast.right, ctx)
       );
     case 'or':
       return (
-        evaluateAst(mode, project, issue, ast.left) || evaluateAst(mode, project, issue, ast.right)
+        evaluateAst(mode, project, issue, ast.left, ctx) ||
+        evaluateAst(mode, project, issue, ast.right, ctx)
       );
     case 'not':
-      return !evaluateAst(mode, project, issue, ast.expr);
+      return !evaluateAst(mode, project, issue, ast.expr, ctx);
     case 'compare':
-      return evalLeaf(mode, project, issue, ast.field, 'compare', ast.op, [ast.value]);
+      return evalLeaf(mode, project, issue, ast.field, 'compare', ast.op, [ast.value], ctx);
     case 'in':
-      return evalLeaf(mode, project, issue, ast.field, 'in', null, ast.values);
+      return evalLeaf(mode, project, issue, ast.field, 'in', null, ast.values, ctx);
     default:
       return true;
   }
@@ -1053,6 +1211,92 @@ export function evaluateIssueFormula(issue: Issue, ast: FormulaAst): boolean {
 /** API 絞り込み＋祖先補完後のクライアント再判定用 */
 export function evaluateIssueFormulaClient(issue: Issue, ast: FormulaAst): boolean {
   return evaluateAst('issue-client', null, issue, ast);
+}
+
+/**
+ * 時間タブ向け: チケット＋所属プロジェクト＋配下の時間記録で数式を評価。
+ * 時間記録条件は同一エントリ上で AND（エントリを束縛して some）。
+ */
+export function matchesIssueFormulaWithTimeEntries(
+  issue: Issue,
+  project: Project | null,
+  entries: FormulaTimeEntry[],
+  ast: FormulaAst,
+  mode: EvalMode = 'issue',
+  groupMemberIds?: Map<string, Set<number>>,
+): boolean {
+  const ctxBase: EvalContext = { groupMemberIds };
+  if (!astHasTimeField(ast)) {
+    return evaluateAst(mode, project, issue, ast, ctxBase);
+  }
+  if (entries.length === 0) {
+    return evaluateAst(mode, project, issue, ast, { ...ctxBase, timeEntry: null });
+  }
+  return entries.some((entry) =>
+    evaluateAst(mode, project, issue, ast, { ...ctxBase, timeEntry: entry }),
+  );
+}
+
+/**
+ * 時間タブの表示用にプロジェクト／チケット／時間記録を数式で絞る。
+ * ヒットしたチケットの所属プロジェクト（祖先含む）と、そのチケットの時間記録を返す。
+ */
+export function filterTimeViewByFormula<T extends FormulaTimeEntry>(
+  projects: Project[],
+  issues: Issue[],
+  timeEntries: T[],
+  formula: string,
+  searchQuery = '',
+  groups: { id: number; members: { userId: number }[] }[] = [],
+): { projects: Project[]; issues: Issue[]; timeEntries: T[] } {
+  const parsed = parseProjectFormula(formula);
+  const projectById = new Map(projects.map((p) => [p.id, p]));
+  const groupMemberIds = buildGroupMemberIdMap(groups);
+
+  const entriesByIssueId = new Map<number, T[]>();
+  for (const entry of timeEntries) {
+    if (entry.issueId == null) continue;
+    const list = entriesByIssueId.get(entry.issueId);
+    if (list) list.push(entry);
+    else entriesByIssueId.set(entry.issueId, [entry]);
+  }
+
+  const hasFormula = parsed.ok && parsed.ast != null;
+  const mode: EvalMode =
+    hasFormula && astHasOrOrNot(parsed.ast!) ? 'issue' : 'issue-client';
+
+  const matchedIssues = issues.filter((issue) => {
+    const project = projectById.get(issue.projectId);
+    if (!project) return false;
+    if (!matchesProjectSearchQuery(project, searchQuery)) return false;
+    if (!hasFormula) return true;
+    return matchesIssueFormulaWithTimeEntries(
+      issue,
+      project,
+      entriesByIssueId.get(issue.id) ?? [],
+      parsed.ast!,
+      mode,
+      groupMemberIds,
+    );
+  });
+
+  const matchedIssueIds = new Set(matchedIssues.map((i) => i.id));
+  const matchedProjectIds = new Set(matchedIssues.map((i) => i.projectId));
+  for (const id of [...matchedProjectIds]) {
+    let current = projectById.get(id);
+    while (current?.parentId != null) {
+      matchedProjectIds.add(current.parentId);
+      current = projectById.get(current.parentId);
+    }
+  }
+
+  return {
+    projects: projects.filter((p) => matchedProjectIds.has(p.id)),
+    issues: matchedIssues,
+    timeEntries: timeEntries.filter(
+      (e) => e.issueId != null && matchedIssueIds.has(e.issueId),
+    ),
+  };
 }
 
 export function matchesProjectFormula(
@@ -1216,10 +1460,100 @@ export function extractIssueFilterFromFormula(formula: string): IssueFilterCrite
   return base;
 }
 
+/** 時間記録条件（API / 画面状態との橋渡し） */
+export type TimeFilterCriteria = {
+  /** ユーザー ID およびグループ選択 `g:{id}`（画面の Combobox 値と同じ） */
+  filterUserIds: (number | string)[];
+  spentOnStart: string;
+  spentOnEnd: string;
+  spentOnMode: DateRangeSpecifyMode;
+  spentOnRelative: DateRangeRelativePreset | '';
+};
+
+export function defaultTimeFilterCriteria(): TimeFilterCriteria {
+  return {
+    filterUserIds: [],
+    spentOnStart: '',
+    spentOnEnd: '',
+    spentOnMode: 'direct',
+    spentOnRelative: '',
+  };
+}
+
+/** 旧フラット時間条件を数式断片へ */
+export function flatTimeCriteriaToFormula(criteria: TimeFilterCriteria): string {
+  const parts: string[] = [];
+  if (criteria.filterUserIds.length > 0) {
+    parts.push(formatConditionFormula('time.user', criteria.filterUserIds.map(String)));
+  }
+  const hasSpentOn =
+    criteria.spentOnMode === 'relative'
+      ? isDateRangeRelativePreset(criteria.spentOnRelative)
+      : criteria.spentOnStart !== '' || criteria.spentOnEnd !== '';
+  if (hasSpentOn) {
+    if (criteria.spentOnMode === 'relative' && isDateRangeRelativePreset(criteria.spentOnRelative)) {
+      parts.push(
+        formatDateFieldCondition('time.spentOn', {
+          mode: 'relative',
+          relative: criteria.spentOnRelative,
+        }),
+      );
+    } else {
+      parts.push(
+        formatDateFieldCondition('time.spentOn', {
+          mode: 'direct',
+          start: criteria.spentOnStart,
+          end: criteria.spentOnEnd,
+        }),
+      );
+    }
+  }
+  return parts.join(' AND ');
+}
+
+/**
+ * 数式から時間記録の API／画面用条件を抽出。
+ * OR / NOT を含む場合も記録者・記録日は抽出する（時間 API は単純 Query のみのため、
+ * 複雑な論理はクライアント側フィルタを別途検討する前提で AND 抽出する）。
+ */
+export function extractTimeFilterFromFormula(formula: string): TimeFilterCriteria {
+  const base = defaultTimeFilterCriteria();
+  const spans = findConditionSpans(formula).filter((s) => fieldScope(s.field) === 'time');
+  for (const span of spans) {
+    const values = span.values.filter((v) => v !== '' && v !== '0');
+    if (span.field === 'time.user') {
+      base.filterUserIds = [
+        ...new Set([...base.filterUserIds.map(String), ...values.map(String)]),
+      ];
+    }
+    if (span.field === 'time.spentOn' && values.length > 0) {
+      const constraint = dateConstraintFromSpan(span);
+      if (constraint.kind === 'relative') {
+        base.spentOnMode = 'relative';
+        base.spentOnRelative = constraint.preset;
+        const range = effectiveDateRange('relative', constraint.preset, '', '');
+        base.spentOnStart = range.start;
+        base.spentOnEnd = range.end;
+      } else if (constraint.kind === 'range') {
+        base.spentOnMode = 'direct';
+        base.spentOnStart = constraint.start;
+        base.spentOnEnd = constraint.end;
+        base.spentOnRelative = '';
+      }
+    }
+  }
+  return base;
+}
+
 export function resolveProjectFormulaFromSaved(filter: {
   projectFormula?: string;
   projectFilter?: Partial<ProjectFilterCriteria> | null;
   issueFilter?: Partial<IssueFilterCriteria> | null;
+  timeRecordFilterUserIds?: (number | string)[];
+  timeRecordStartDate?: string;
+  timeRecordEndDate?: string;
+  timeRecordDateMode?: DateRangeSpecifyMode;
+  timeRecordDateRelative?: DateRangeRelativePreset | '';
 }): string {
   return resolveProjectListFilterFromSaved(filter).projectFormula;
 }
@@ -1230,6 +1564,11 @@ export function resolveProjectListFilterFromSaved(filter: {
   projectFormula?: string;
   projectFilter?: Partial<ProjectFilterCriteria> | null;
   issueFilter?: Partial<IssueFilterCriteria> | null;
+  timeRecordFilterUserIds?: (number | string)[];
+  timeRecordStartDate?: string;
+  timeRecordEndDate?: string;
+  timeRecordDateMode?: DateRangeSpecifyMode;
+  timeRecordDateRelative?: DateRangeRelativePreset | '';
 }): { projectFormula: string; searchQuery: string } {
   let formula = '';
   if (typeof filter.projectFormula === 'string') {
@@ -1278,6 +1617,30 @@ export function resolveProjectListFilterFromSaved(filter: {
       });
       if (issuePart) {
         formula = formula.trim() ? `${formula.trim()} AND ${issuePart}` : issuePart;
+      }
+    }
+  }
+
+  // 旧 timeRecord* のみの保存を数式へ合流（数式に時間記録項目がまだ無いとき）
+  const hasTimeSaved =
+    (filter.timeRecordFilterUserIds && filter.timeRecordFilterUserIds.length > 0) ||
+    filter.timeRecordStartDate ||
+    filter.timeRecordEndDate ||
+    filter.timeRecordDateMode === 'relative';
+  if (hasTimeSaved) {
+    const hasTimeField = findConditionSpans(formula).some((s) => fieldScope(s.field) === 'time');
+    if (!hasTimeField) {
+      const timePart = flatTimeCriteriaToFormula({
+        filterUserIds: filter.timeRecordFilterUserIds ?? [],
+        spentOnStart: filter.timeRecordStartDate ?? '',
+        spentOnEnd: filter.timeRecordEndDate ?? '',
+        spentOnMode: filter.timeRecordDateMode ?? 'direct',
+        spentOnRelative: isDateRangeRelativePreset(filter.timeRecordDateRelative)
+          ? filter.timeRecordDateRelative
+          : '',
+      });
+      if (timePart) {
+        formula = formula.trim() ? `${formula.trim()} AND ${timePart}` : timePart;
       }
     }
   }
@@ -1416,7 +1779,7 @@ export function findConditionSpans(formula: string): FormulaConditionSpan[] {
       fieldEnd = close + 1;
     } else {
       const m =
-        /^(project\.(?:text|name|status|company|member|dueDate)|issue\.(?:subject|tracker|status|assignee|dueDate|schedule)|text|name|subject|status|company|member|dueDate)\b/.exec(
+        /^(project\.(?:text|name|status|company|member|dueDate)|issue\.(?:subject|tracker|status|assignee|dueDate|schedule)|time\.(?:user|spentOn)|text|name|subject|status|company|member|dueDate|user|spentOn)\b/.exec(
           formula.slice(i),
         );
       if (m) {

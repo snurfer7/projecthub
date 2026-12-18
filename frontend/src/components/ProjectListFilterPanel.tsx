@@ -5,15 +5,15 @@ import { IssueStatus, ProjectCompanyOption, Tracker, SavedSearch } from '../type
 import type { ProjectListViewMode } from '../utils/projectListStorage';
 import type { ProjectListSort } from '../utils/projectTree';
 import type { IssueListSort } from '../utils/issueSort';
-import Combobox, { type ComboboxOption } from './Combobox';
+import { type ComboboxOption } from './Combobox';
 import SavedSearchDropdown from './SavedSearchDropdown';
 import DateRangeSpecify, { type DateRangeSpecifyValue } from './DateRangeSpecify';
 import { toSavedDateRangeFields, isDefaultGanttDisplayDate } from '../utils/dateRangeSpecify';
+import { buildGroupedUserOptions } from '../utils/groupedUserOptions';
 import {
-  buildGroupedUserOptions,
-  UNGROUPED_OPTION_VALUE,
-} from '../utils/groupedUserOptions';
-import { extractIssueFilterFromFormula } from '../utils/projectFilterFormula';
+  extractIssueFilterFromFormula,
+  extractTimeFilterFromFormula,
+} from '../utils/projectFilterFormula';
 import ProjectFilterFormulaEditor from './ProjectFilterFormulaEditor';
 import TextInput from './TextInput';
 
@@ -29,10 +29,6 @@ interface ProjectListFilterPanelProps {
   onGanttDateChange: (value: DateRangeSpecifyValue) => void;
   showEmptyProjects: boolean;
   onShowEmptyProjectsChange: (value: boolean) => void;
-  timeRecordDate: DateRangeSpecifyValue;
-  onTimeRecordDateChange: (value: DateRangeSpecifyValue) => void;
-  timeRecordFilterUserIds: (number | string)[];
-  onTimeRecordFilterUserIdsChange: (values: (number | string)[]) => void;
   onResetAll: () => void;
   projectCount: number;
   issueCount?: number;
@@ -69,10 +65,6 @@ export default function ProjectListFilterPanel({
   onGanttDateChange,
   showEmptyProjects,
   onShowEmptyProjectsChange,
-  timeRecordDate,
-  onTimeRecordDateChange,
-  timeRecordFilterUserIds,
-  onTimeRecordFilterUserIdsChange,
   onResetAll,
   projectCount,
   issueCount,
@@ -108,22 +100,22 @@ export default function ProjectListFilterPanel({
 
   const showTicketFilters = viewMode !== 'list';
   const showGanttRange = viewMode === 'gantt';
-  const showTimeRecordFilters = viewMode === 'time';
+  const showTimeFields = viewMode === 'time';
 
-  // 保存用に数式から抽出（親の issueFilter と一致する想定）
+  // 保存用に数式から抽出（親の issueFilter / timeRecord* と一致する想定）
   const issueFromFormula = useMemo(
     () => extractIssueFilterFromFormula(projectFormula),
+    [projectFormula],
+  );
+  const timeFromFormula = useMemo(
+    () => extractTimeFilterFromFormula(projectFormula),
     [projectFormula],
   );
 
   const hasActiveFilter =
     searchQuery.trim() !== '' ||
     projectFormula.trim() !== '' ||
-    (showGanttRange && !isDefaultGanttDisplayDate(ganttDate)) ||
-    timeRecordDate.start !== '' ||
-    timeRecordDate.end !== '' ||
-    timeRecordDate.mode === 'relative' ||
-    timeRecordFilterUserIds.length > 0;
+    (showGanttRange && !isDefaultGanttDisplayDate(ganttDate));
 
   const ganttDateSaved = showGanttRange
     ? toSavedDateRangeFields(ganttDate.mode, ganttDate.relative, ganttDate.start, ganttDate.end)
@@ -141,12 +133,12 @@ export default function ProjectListFilterPanel({
     issueFromFormula.scheduleDateStart,
     issueFromFormula.scheduleDateEnd,
   );
-  const timeRecordSaved = showTimeRecordFilters
+  const timeRecordSaved = showTimeFields
     ? toSavedDateRangeFields(
-        timeRecordDate.mode,
-        timeRecordDate.relative,
-        timeRecordDate.start,
-        timeRecordDate.end,
+        timeFromFormula.spentOnMode,
+        timeFromFormula.spentOnRelative,
+        timeFromFormula.spentOnStart,
+        timeFromFormula.spentOnEnd,
       )
     : null;
 
@@ -198,7 +190,7 @@ export default function ProjectListFilterPanel({
             : {}),
         }
       : {}),
-    timeRecordFilterUserIds,
+    timeRecordFilterUserIds: showTimeFields ? timeFromFormula.filterUserIds : [],
     listSort,
     issueSort,
   };
@@ -248,6 +240,7 @@ export default function ProjectListFilterPanel({
               trackers={trackers}
               issueStatuses={statuses}
               showIssueFields={showTicketFilters}
+              showTimeFields={showTimeFields}
             />
           </div>
         </FilterRow>
@@ -293,29 +286,6 @@ export default function ProjectListFilterPanel({
           </FilterRow>
         )}
 
-        {showTimeRecordFilters && (
-          <FilterRow label="時間記録">
-            <DateRangeSpecify
-              label="記録期間"
-              value={timeRecordDate}
-              onChange={onTimeRecordDateChange}
-            />
-            <Combobox
-              label="記録者"
-              value={timeRecordFilterUserIds}
-              options={groupedUserOptions}
-              onChange={(values: (string | number)[]) => {
-                onTimeRecordFilterUserIdsChange(
-                  values.filter((v) => String(v) !== UNGROUPED_OPTION_VALUE),
-                );
-              }}
-              placeholder="全員"
-              isMulti={true}
-              size="small"
-              className="w-[16.5rem]"
-            />
-          </FilterRow>
-        )}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-slate-50 border-t border-gray-100 text-xs text-gray-500">
@@ -327,7 +297,7 @@ export default function ProjectListFilterPanel({
               <span>{issueCount} チケット</span>
             </>
           )}
-          {showTimeRecordFilters && entryCount != null && (
+          {showTimeFields && entryCount != null && (
             <>
               <span className="text-gray-300">·</span>
               <span>{entryCount} 記録</span>

@@ -27,9 +27,11 @@ import { usePermissions } from '../hooks/usePermissions';
 import { useProjectListFilters } from '../hooks/useProjectListFilters';
 import {
   extractIssueFilterFromFormula,
+  extractTimeFilterFromFormula,
   filterProjectsByFormula,
   filteredProjectIdSetByFormula,
   filterIssuesByFormulaClient,
+  filterTimeViewByFormula,
   resolveProjectListFilterFromSaved,
 } from '../utils/projectFilter';
 import { filterIssuesByProjectIds } from '../utils/issueFilter';
@@ -135,6 +137,7 @@ export default function ProjectListPage() {
   const [timeIssues, setTimeIssues] = useState<Issue[]>([]);
   const [timeStatuses, setTimeStatuses] = useState<IssueStatus[]>([]);
   const [timeEntries, setTimeEntries] = useState<TimeEntry[]>([]);
+  const [timeGroups, setTimeGroups] = useState<{ id: number; members: { userId: number }[] }[]>([]);
   const [timePermByProject, setTimePermByProject] = useState<Record<number, PermissionMap>>({});
   const [timeWorkflowByProject, setTimeWorkflowByProject] = useState<
     Record<number, IssueMetaWorkflow | null>
@@ -184,6 +187,18 @@ export default function ProjectListPage() {
     setIssueFilter(extractIssueFilterFromFormula(projectFormula));
   }, [projectFormula, setIssueFilter]);
 
+  /** 数式から時間記録条件を同期 */
+  useEffect(() => {
+    const t = extractTimeFilterFromFormula(projectFormula);
+    setTimeRecordFilterUserIds(t.filterUserIds);
+    setTimeRecordDate({
+      mode: t.spentOnMode,
+      relative: t.spentOnRelative,
+      start: t.spentOnStart,
+      end: t.spentOnEnd,
+    });
+  }, [projectFormula]);
+
   /** 保存済み検索条件を画面状態に反映する（相対指定の日付は再計算） */
   const applyFilter = useCallback(
     (search: SavedSearch) => {
@@ -192,7 +207,12 @@ export default function ProjectListPage() {
         f.searchQuery !== undefined ||
         f.projectFormula !== undefined ||
         f.projectFilter ||
-        f.issueFilter
+        f.issueFilter ||
+        f.timeRecordFilterUserIds !== undefined ||
+        f.timeRecordStartDate !== undefined ||
+        f.timeRecordEndDate !== undefined ||
+        f.timeRecordDateMode !== undefined ||
+        f.timeRecordDateRelative !== undefined
       ) {
         const resolved = resolveProjectListFilterFromSaved(f);
         setSearchQuery(resolved.searchQuery);
@@ -555,6 +575,7 @@ export default function ProjectListPage() {
         if (gen !== timeLoadGenRef.current) return;
         setTimeIssues(res.data.issues ?? []);
         setTimeEntries(res.data.timeEntries ?? []);
+        setTimeGroups(res.data.groups ?? []);
         setTimeStatuses(res.data.statuses ?? []);
         setTimePermByProject(res.data.permissionsByProjectId ?? {});
         setTimeWorkflowByProject(res.data.workflowByProjectId ?? {});
@@ -770,12 +791,18 @@ export default function ProjectListPage() {
     );
   }, [kanbanProjectIssues, projectFormula]);
 
-  const timeFilteredIssues = useMemo(() => {
-    return filterIssuesByFormulaClient(
-      filterIssuesByProjectIds(timeIssues, projectIds),
-      projectFormula,
-    );
-  }, [timeIssues, projectIds, projectFormula]);
+  const timeViewFiltered = useMemo(
+    () =>
+      filterTimeViewByFormula(
+        projects,
+        timeIssues,
+        timeEntries,
+        projectFormula,
+        searchQuery,
+        timeGroups,
+      ),
+    [projects, timeIssues, timeEntries, projectFormula, searchQuery, timeGroups],
+  );
 
   const ganttDisplayIssueCount = filteredGanttIssues.length;
 
@@ -849,22 +876,24 @@ export default function ProjectListPage() {
         }}
         showEmptyProjects={showEmptyProjects}
         onShowEmptyProjectsChange={(v) => { setShowEmptyProjects(v); setActiveSavedSearchId(null); }}
-        timeRecordDate={timeRecordDate}
-        onTimeRecordDateChange={(v) => { setTimeRecordDate(v); setActiveSavedSearchId(null); }}
-        timeRecordFilterUserIds={timeRecordFilterUserIds}
-        onTimeRecordFilterUserIdsChange={(v) => { setTimeRecordFilterUserIds(v); setActiveSavedSearchId(null); }}
         onResetAll={resetAllFilters}
-        projectCount={viewMode === 'gantt' ? ganttDisplayProjectCount : filteredProjects.length}
+        projectCount={
+          viewMode === 'gantt'
+            ? ganttDisplayProjectCount
+            : viewMode === 'time'
+              ? timeViewFiltered.projects.length
+              : filteredProjects.length
+        }
         issueCount={
           viewMode === 'gantt'
             ? ganttDisplayIssueCount
             : viewMode === 'kanban'
               ? kanbanFilteredIssues.length
               : viewMode === 'time'
-                ? timeFilteredIssues.length
+                ? timeViewFiltered.issues.length
                 : undefined
         }
-        entryCount={viewMode === 'time' ? timeEntries.length : undefined}
+        entryCount={viewMode === 'time' ? timeViewFiltered.timeEntries.length : undefined}
         onNewProjectClick={openCreateProjectModal}
         onSortClick={() => setShowSortModal(true)}
         onIssueSortClick={() => setShowIssueSortModal(true)}
@@ -1020,10 +1049,10 @@ export default function ProjectListPage() {
 
       {viewMode === 'time' && (
         <TimeRecordTree
-          projects={filteredProjects}
-          issues={timeFilteredIssues}
+          projects={timeViewFiltered.projects}
+          issues={timeViewFiltered.issues}
           statuses={timeStatuses}
-          timeEntries={timeEntries}
+          timeEntries={timeViewFiltered.timeEntries}
           permissionsByProject={timePermByProject}
           workflowByProject={timeWorkflowByProject}
           onIssuesChange={setTimeIssues}
