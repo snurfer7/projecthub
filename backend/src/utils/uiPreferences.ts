@@ -12,6 +12,8 @@ export interface GanttColumnConfig {
   key: GanttColumnKey;
   visible: boolean;
   width: number;
+  /** プロジェクト行に値を表示するか。false のときプロジェクト行はその列が空白 */
+  showOnProjectRow: boolean;
 }
 
 const COLUMN_KEYS: GanttColumnKey[] = [
@@ -27,15 +29,26 @@ const COLUMN_KEYS: GanttColumnKey[] = [
 
 const KEY_SET = new Set<string>(COLUMN_KEYS);
 
-const BOUNDS: Record<GanttColumnKey, { min: number; max: number; defaultWidth: number; hideable: boolean }> = {
-  ticket: { min: 120, max: 600, defaultWidth: 220, hideable: false },
-  priority: { min: 40, max: 160, defaultWidth: 56, hideable: true },
-  assignee: { min: 56, max: 240, defaultWidth: 96, hideable: true },
-  status: { min: 56, max: 160, defaultWidth: 80, hideable: true },
-  dueDate: { min: 56, max: 160, defaultWidth: 80, hideable: true },
-  schedule: { min: 100, max: 320, defaultWidth: 168, hideable: true },
-  estimated: { min: 40, max: 120, defaultWidth: 56, hideable: true },
-  actual: { min: 40, max: 120, defaultWidth: 52, hideable: true },
+type ProjectRowValueMode = 'always' | 'optional' | 'never';
+
+const BOUNDS: Record<
+  GanttColumnKey,
+  {
+    min: number;
+    max: number;
+    defaultWidth: number;
+    hideable: boolean;
+    projectRowValue: ProjectRowValueMode;
+  }
+> = {
+  ticket: { min: 120, max: 600, defaultWidth: 220, hideable: false, projectRowValue: 'always' },
+  priority: { min: 40, max: 160, defaultWidth: 56, hideable: true, projectRowValue: 'never' },
+  assignee: { min: 56, max: 240, defaultWidth: 96, hideable: true, projectRowValue: 'never' },
+  status: { min: 56, max: 160, defaultWidth: 80, hideable: true, projectRowValue: 'optional' },
+  dueDate: { min: 56, max: 160, defaultWidth: 80, hideable: true, projectRowValue: 'optional' },
+  schedule: { min: 100, max: 320, defaultWidth: 168, hideable: true, projectRowValue: 'never' },
+  estimated: { min: 40, max: 120, defaultWidth: 56, hideable: true, projectRowValue: 'optional' },
+  actual: { min: 40, max: 120, defaultWidth: 52, hideable: true, projectRowValue: 'optional' },
 };
 
 export function defaultGanttColumns(): GanttColumnConfig[] {
@@ -43,6 +56,7 @@ export function defaultGanttColumns(): GanttColumnConfig[] {
     key,
     visible: true,
     width: BOUNDS[key].defaultWidth,
+    showOnProjectRow: BOUNDS[key].projectRowValue !== 'never',
   }));
 }
 
@@ -63,14 +77,24 @@ export function normalizeGanttColumns(raw: unknown): GanttColumnConfig[] {
     const bounds = BOUNDS[colKey];
     const visibleRaw = (item as { visible?: unknown }).visible;
     const widthRaw = (item as { width?: unknown }).width;
+    const showOnProjectRowRaw = (item as { showOnProjectRow?: unknown }).showOnProjectRow;
     const width =
       typeof widthRaw === 'number' && Number.isFinite(widthRaw)
         ? Math.max(bounds.min, Math.min(bounds.max, Math.round(widthRaw)))
         : bounds.defaultWidth;
+    let showOnProjectRow: boolean;
+    if (bounds.projectRowValue === 'always') {
+      showOnProjectRow = true;
+    } else if (bounds.projectRowValue === 'never') {
+      showOnProjectRow = false;
+    } else {
+      showOnProjectRow = showOnProjectRowRaw !== false;
+    }
     ordered.push({
       key: colKey,
       visible: bounds.hideable === false ? true : visibleRaw !== false,
       width,
+      showOnProjectRow,
     });
   }
 

@@ -5,6 +5,7 @@ import { Project, PermissionMap } from '../types';
 import ProjectSettingsModal from '../components/ProjectSettingsModal';
 import Tabs from '../components/Tabs';
 import { usePermissions } from '../hooks/usePermissions';
+import { getProjectStatusBadgeClass, getProjectStatusLabel } from '../utils/projectStatus';
 
 export interface ProjectOutletContext {
   project: Project;
@@ -100,9 +101,8 @@ export default function ProjectDetailPage() {
           <h1 className="text-2xl font-bold text-slate-800 mt-2">{project.name}</h1>
         </div>
         <div className="flex items-center gap-2 mt-2">
-          <span className={`inline-block px-3 py-1 rounded text-sm font-medium ${project.status === 'active' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-700'
-            }`}>
-            {project.status === 'active' ? '有効' : '終了'}
+          <span className={`inline-block px-3 py-1 rounded text-sm font-medium ${getProjectStatusBadgeClass(project.status)}`}>
+            {getProjectStatusLabel(project.status)}
           </span>
         </div>
       </div>

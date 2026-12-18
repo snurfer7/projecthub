@@ -8,6 +8,7 @@ import Modal from './Modal';
 import Combobox from './Combobox';
 import TextInput from './TextInput';
 import DateInput from './DateInput';
+import { PROJECT_STATUS_OPTIONS } from '../utils/projectStatus';
 
 interface ProjectSettingsModalProps {
     projectId: number;
@@ -153,11 +154,7 @@ export default function ProjectSettingsModal({ projectId, isOpen, onClose, onUpd
 
                         <Combobox
                             label="ステータス"
-                            options={[
-                                { value: 'active', label: '有効' },
-                                { value: 'closed', label: '終了' },
-                                { value: 'archived', label: 'アーカイブ' }
-                            ]}
+                            options={PROJECT_STATUS_OPTIONS}
                             value={status}
                             onChange={setStatus}
                         />

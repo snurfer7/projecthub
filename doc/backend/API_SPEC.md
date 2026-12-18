@@ -14,7 +14,7 @@ Base URL: `/api`（認証が必要なエンドポイントは `Authorization: Be
 | PUT | `/password` | 必要 | パスワード変更。Body: `currentPassword`, `newPassword`。`authMethod === 'sso'` のときは 400。`pending` の場合は更新完了時に `active` へ |
 | PUT | `/landing-page` | 必要 | ランディング設定。Body: `landingPage` (`home` \| `projects` \| `companies`) |
 | PUT | `/menu-settings` | 必要 | メニュー表示。Body: `showProjectsMenu`, `showGanttMenu`, `showCompanyMenu`, `showAdminMenu` |
-| PUT | `/ui-preferences` | 必要 | 個人 UI 設定の部分更新。Body: `{ uiPreferences: { gantt?: { columns?: { key, visible, width }[] } } }`。既存 JSON とマージし、`gantt.columns` 指定時は正規化して置換。列 key は `ticket` \| `priority` \| `assignee` \| `status` \| `dueDate` \| `schedule` \| `estimated` \| `actual`。`ticket` は常に visible。応答: `{ message, uiPreferences }` |
+| PUT | `/ui-preferences` | 必要 | 個人 UI 設定の部分更新。Body: `{ uiPreferences: { gantt?: { columns?: { key, visible, width, **showOnProjectRow?** }[] } } }`。既存 JSON とマージし、`gantt.columns` 指定時は正規化して置換。列 key は `ticket` \| `priority` \| `assignee` \| `status` \| `dueDate` \| `schedule` \| `estimated` \| `actual`。`ticket` は常に visible。**プロジェクト行に値を出せるのは `status` / `dueDate` / `estimated` / `actual` のみ**（これらの `showOnProjectRow` が false なら空白。省略時 true）。他列の showOnProjectRow は無視（常に空白）。応答: `{ message, uiPreferences }` |
 | PUT | `/auth-method` | 必要 | 認証方式切替。Body: `authMethod`（`password` \| `sso`）, `newPassword`（`password` へ切替時必須）。権限: `settings` use + `settings.fields.authMethod` input。`sso` へは `microsoftOid` 連携済み必須。`sso` 切替時はパスワードを無効化（ランダムハッシュ） |
 | GET | `/microsoft/start` | 不要 | Microsoft 365（Entra ID）OIDC ログイン開始。Entra へリダイレクト |
 | GET | `/microsoft/callback` | 不要 | OIDC コールバック。成功時はワンタイム `ssoCode` 付きで `FRONTEND_URL/login` へ。失敗時は `ssoError` クエリ付きで同 URL へ。連携フロー成功時は `/settings` へ |
@@ -58,7 +58,7 @@ Base URL: `/api`（認証が必要なエンドポイントは `Authorization: Be
 | GET | `/company-options` | プロジェクト検索の企業選択肢。権限: `projects` use（`companies` use は不要）。応答: `{ id, name }[]`（企業名昇順）。全企業の id と name のみで、拠点・連絡先など企業マスタの詳細は含まない |
 | GET | `/:id` | プロジェクト詳細（メンバー必須）。応答に `myPermissions` |
 | POST | `/` | プロジェクト作成。権限: `projects` input。Body: `name`・`identifier`（必須）、`description`・`companyId`・`locationId`・`contactId`・`parentId`・`dueDate`・`remarks`・`relatedCompanies`（任意）。`locationId` / `contactId` を指定する場合は `companyId` が必須で、いずれも当該企業配下であること（不一致時 400）。任意の **`sourceActivityId`**: 指定時は活動の存在確認のうえ、活動の `companyId` が作成プロジェクトの主企業または `relatedCompanies` のいずれかと一致することを検証（`companyId` 未指定なら活動の企業を主企業に採用）。`description` / `locationId` / `dueDate` が Body で未指定のときは活動の詳細・拠点・期限日を採用する。トランザクション内でプロジェクト作成と `ActivityProject` 紐づけを行う。紐づけに `companies.activities` input は不要 |
-| PUT | `/:id` | プロジェクト情報の更新。権限: `projects` use + ロール `projects.overview` input |
+| PUT | `/:id` | プロジェクト情報の更新。権限: `projects` use + ロール `projects.overview` input。Body の **`status`** は任意で、指定時は `active` \| `on_hold` \| `closed` \| `archived` のみ（不正値は 400）。遷移制限なし（終了・アーカイブからも変更可） |
 | DELETE | `/:id` | プロジェクト削除。権限: `projects` use + ロール `projects.overview` input |
 | POST | `/:id/members` | 個別メンバー追加。Body: `userId`, `roleIds`。ロール `projects.members` input（`isAdmin` はロール権限不要） |
 | PUT | `/:id/members/:memberId` | 個別メンバーのロール更新。空配列で個別割当削除。ロール `projects.members` input（`isAdmin` はロール権限不要）。個別もグループ割当も 0 件になる場合は操作ユーザーを全ロール付きで自動追加 |
@@ -289,8 +289,8 @@ Base URL: `/api`（認証が必要なエンドポイントは `Authorization: Be
 
 | メソッド | パス | 概要 |
 |----------|------|------|
-| GET | `/project/:projectId` | 指定プロジェクトのガント用データ（メンバー必須）。チケットに `parentId` を含み、親の開始・終了・ステータスは子孫から集約。`startDate` / `endDate` / `dueDate` がすべて未設定のチケットも含む。各チケットに `actualHours`（当該チケットの `TimeEntry.hours` 合計。記録なしは `0`）を付与。Query（任意・複数はカンマ区切りまたは配列）: `trackerId` / `trackerIds`, `statusId` / `statusIds`, `assignedToId` / `assignedToIds`, `assignedToGroupId` / `assignedToGroupIds`。担当者条件は `GET /api/issues` と同様にユーザー担当と担当グループを **OR** |
-| GET | `/all` | 所属かつ有効（`active`）プロジェクトのガント用データ（同上。日付未設定チケットも含む）。`projects` は `company: { id, name }` を含む（ガントのプロジェクト行で企業名を表示するため）。Query は `/project/:projectId` と同じ（トラッカー／ステータス／担当者）。担当者条件はユーザー担当と担当グループを **OR** |
+| GET | `/project/:projectId` | 指定プロジェクトのガント用データ（メンバー必須）。チケットに `parentId` を含み、親の開始・終了・ステータスは子孫から集約。`startDate` / `endDate` / `dueDate` がすべて未設定のチケットも含む。各チケットに `actualHours`（当該チケットの `TimeEntry.hours` 合計。記録なしは `0`）を付与。`project` に **`totalEstimatedHours`**（全チケットの予定工数合計）と **`totalActualHours`**（全時間記録の合計）を付与（Query のチケット絞り込みに依存しない）。Query（任意・複数はカンマ区切りまたは配列）: `trackerId` / `trackerIds`, `statusId` / `statusIds`, `assignedToId` / `assignedToIds`, `assignedToGroupId` / `assignedToGroupIds`。担当者条件は `GET /api/issues` と同様にユーザー担当と担当グループを **OR** |
+| GET | `/all` | 所属かつ有効（`active`）プロジェクトのガント用データ（同上。日付未設定チケットも含む）。`projects` は `id`, `name`, `status`, `dueDate`, `parentId`, `companyId`, `company: { id, name }`, `relatedCompanies`, **`totalEstimatedHours`**, **`totalActualHours`** を含む（ガントのプロジェクト行表示用。工数合計はチケット絞り込み Query に依存しない）。Query は `/project/:projectId` と同じ（トラッカー／ステータス／担当者）。担当者条件はユーザー担当と担当グループを **OR** |
 
 権限: `/project/:projectId` は `projects` use ＋ 当該プロジェクトの `projects.gantt` use。`/all` は `projects` use（返却プロジェクトは `projects.gantt` use のあるものに限定）。
 

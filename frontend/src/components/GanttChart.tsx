@@ -31,6 +31,7 @@ import {
   type GanttColumnConfig,
   type GanttColumnKey,
 } from '../utils/ganttColumns';
+import { getProjectStatusBadgeClass, getProjectStatusLabel } from '../utils/projectStatus';
 import GanttColumnSettingsModal from './GanttColumnSettingsModal';
 
 export type GanttIssueUpdateData = {
@@ -147,6 +148,17 @@ function formatHoursValue(hours: number | null | undefined): string {
   if (hours == null || hours === 0) return '';
   const rounded = Math.round(hours * 100) / 100;
   return Number.isInteger(rounded) ? `${rounded}` : String(rounded);
+}
+
+/** プロジェクト行の工数合計（配下チケット行に表示される値の合計） */
+function sumIssueHours(
+  issues: Issue[],
+  field: 'estimatedHours' | 'actualHours',
+): number {
+  return issues.reduce((sum, issue) => {
+    const value = issue[field];
+    return sum + (typeof value === 'number' && !Number.isNaN(value) ? value : 0);
+  }, 0);
 }
 
 /** 次がルート（depth 0）または末尾なら、ルートプロジェクト塊の区切り */
@@ -1415,6 +1427,9 @@ export default function GanttChart({
           companyName: null,
           projectId: 0,
           projectDueDate: null,
+          projectStatus: null,
+          totalEstimatedHours: null,
+          totalActualHours: null,
           issues: ordered.map((o) => o.issue),
           depth: 0,
           hasChildren: false,
@@ -1423,7 +1438,17 @@ export default function GanttChart({
       };
     }
 
-    const groups: Record<number, { projectName: string; companyName: string | null; projectId: number; projectDueDate: string | null; issues: Issue[]; depth: number }> = {};
+    const groups: Record<number, {
+      projectName: string;
+      companyName: string | null;
+      projectId: number;
+      projectDueDate: string | null;
+      projectStatus: string | null;
+      totalEstimatedHours: number | null;
+      totalActualHours: number | null;
+      issues: Issue[];
+      depth: number;
+    }> = {};
 
     projects.forEach((project) => {
       groups[project.id] = {
@@ -1431,6 +1456,9 @@ export default function GanttChart({
         companyName: project.company?.name ?? null,
         projectId: project.id,
         projectDueDate: project.dueDate || null,
+        projectStatus: project.status || null,
+        totalEstimatedHours: project.totalEstimatedHours ?? null,
+        totalActualHours: project.totalActualHours ?? null,
         issues: [],
         depth: 0,
       };
@@ -1444,6 +1472,9 @@ export default function GanttChart({
           companyName: null,
           projectId: pid,
           projectDueDate: null,
+          projectStatus: null,
+          totalEstimatedHours: null,
+          totalActualHours: null,
           issues: [],
           depth: 0,
         };
@@ -1502,7 +1533,18 @@ export default function GanttChart({
       }
     });
 
-    const result: { projectName: string; companyName: string | null; projectId: number; projectDueDate: string | null; issues: Issue[]; depth: number; hasChildren: boolean }[] = [];
+    const result: {
+      projectName: string;
+      companyName: string | null;
+      projectId: number;
+      projectDueDate: string | null;
+      projectStatus: string | null;
+      totalEstimatedHours: number | null;
+      totalActualHours: number | null;
+      issues: Issue[];
+      depth: number;
+      hasChildren: boolean;
+    }[] = [];
     const visited = new Set<number>();
 
     const sortChildIds = (ids: number[]) =>
@@ -2105,13 +2147,27 @@ export default function GanttChart({
                         {(() => {
                           const projectDueDateLabel = formatDueDateLabel(group.projectDueDate);
                           const projectDueDateOverdue = isDueDateOverdue(group.projectDueDate);
+                          // API のプロジェクト合計を優先（チケット絞り込みに依存しない）。無い場合のみ表示中チケットから合算
+                          const projectEstimatedTotal =
+                            group.totalEstimatedHours ?? sumIssueHours(group.issues, 'estimatedHours');
+                          const projectActualTotal =
+                            group.totalActualHours ?? sumIssueHours(group.issues, 'actualHours');
+                          const projectEstimatedLabel = formatHoursValue(projectEstimatedTotal);
+                          const projectActualLabel = formatHoursValue(projectActualTotal);
+                          const totalDayConversion = (systemSettings?.conversionTimes || []).reduce((a: number, b: number) => a + b, 0);
+                          const projectEstimatedTitle = projectEstimatedTotal > 0
+                            ? `予定工数合計: ${projectEstimatedTotal}h${formatEstimatedHours(projectEstimatedTotal, totalDayConversion) ? ` ${formatEstimatedHours(projectEstimatedTotal, totalDayConversion)}` : ''}（絞り込み前の全チケット）`
+                            : undefined;
+                          const projectActualTitle = projectActualTotal > 0
+                            ? `実工数合計: ${formatHoursValue(projectActualTotal)}h（絞り込み前の全時間記録）`
+                            : undefined;
                           return visibleColumns.map((col, colIndex) => (
                           <div
                             key={col.key}
                             style={{ width: col.width }}
-                            className={`relative flex-shrink-0 truncate flex items-center ${colIndex > 0 ? 'border-l border-slate-300/60' : ''} ${col.key === 'ticket' ? 'py-0.5' : ''} ${col.key === 'dueDate' ? 'px-1' : ''}`}
+                            className={`relative flex-shrink-0 truncate flex items-center ${colIndex > 0 ? 'border-l border-slate-300/60' : ''} ${col.key === 'ticket' ? 'py-0.5' : ''} ${col.key === 'dueDate' || col.key === 'estimated' || col.key === 'actual' ? 'px-1' : ''} ${col.key === 'estimated' || col.key === 'actual' ? 'justify-end' : ''}`}
                           >
-                            {col.key === 'ticket' ? (
+                            {col.showOnProjectRow === false ? null : col.key === 'ticket' ? (
                               <span style={{ paddingLeft: indentPx + 4 }} className="flex items-center gap-1 min-w-0 px-0.5">
                                 {group.hasChildren ? (
                                   <button
@@ -2130,6 +2186,15 @@ export default function GanttChart({
                                   {group.projectName}
                                 </Link>
                               </span>
+                            ) : col.key === 'status' ? (
+                              group.projectStatus ? (
+                                <span
+                                  className={`px-1 rounded text-[10px] font-medium truncate ${getProjectStatusBadgeClass(group.projectStatus)}`}
+                                  title={getProjectStatusLabel(group.projectStatus)}
+                                >
+                                  {getProjectStatusLabel(group.projectStatus)}
+                                </span>
+                              ) : null
                             ) : col.key === 'dueDate' ? (
                               <span
                                 className={`truncate text-[10px] tabular-nums font-bold underline ${
@@ -2144,6 +2209,20 @@ export default function GanttChart({
                                 {projectDueDateLabel
                                   ? `${projectDueDateOverdue ? '*' : ''}${projectDueDateLabel}`
                                   : ''}
+                              </span>
+                            ) : col.key === 'estimated' ? (
+                              <span
+                                className="truncate text-slate-700 tabular-nums font-bold w-full text-right"
+                                title={projectEstimatedTitle}
+                              >
+                                {projectEstimatedLabel}
+                              </span>
+                            ) : col.key === 'actual' ? (
+                              <span
+                                className="truncate text-slate-700 tabular-nums font-bold w-full text-right"
+                                title={projectActualTitle}
+                              >
+                                {projectActualLabel}
                               </span>
                             ) : null}
                             {columnResizeHandle(col.key)}
@@ -2622,6 +2701,7 @@ export default function GanttChart({
         isOpen={columnSettingsOpen}
         onClose={() => setColumnSettingsOpen(false)}
         value={columns}
+        showProjectRowOptions={Boolean(showProject)}
         onApply={applyColumns}
       />
 

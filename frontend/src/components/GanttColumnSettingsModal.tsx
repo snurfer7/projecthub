@@ -13,6 +13,8 @@ interface GanttColumnSettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   value: GanttColumnConfig[];
+  /** プロジェクト行向けの列表示チェックを出すか（一覧ガント等） */
+  showProjectRowOptions?: boolean;
   onApply: (columns: GanttColumnConfig[]) => void;
 }
 
@@ -20,6 +22,7 @@ export default function GanttColumnSettingsModal({
   isOpen,
   onClose,
   value,
+  showProjectRowOptions = false,
   onApply,
 }: GanttColumnSettingsModalProps) {
   const [draft, setDraft] = useState<GanttColumnConfig[]>(() => [...value]);
@@ -49,6 +52,16 @@ export default function GanttColumnSettingsModal({
     );
   };
 
+  const toggleShowOnProjectRow = (key: GanttColumnKey) => {
+    const def = ganttColumnDef(key);
+    if (def.projectRowValue !== 'optional') return;
+    setDraft((prev) =>
+      prev.map((c) =>
+        c.key === key ? { ...c, showOnProjectRow: !c.showOnProjectRow } : c
+      )
+    );
+  };
+
   const handleReset = () => {
     setDraft(defaultGanttColumns());
   };
@@ -63,7 +76,21 @@ export default function GanttColumnSettingsModal({
       <div className="space-y-3">
         <p className="text-sm text-gray-600">
           表示する列と並び順を設定します。列幅はガント上でドラッグして変更できます。設定はアカウントに保存されます。
+          {showProjectRowOptions && (
+            <>
+              {' '}
+              ステータス／期日／予定工数／実工数は「プロジェクト行」で値の表示を切り替えられます（オフ時は空白）。
+            </>
+          )}
         </p>
+        {showProjectRowOptions && (
+          <div className="flex items-center gap-2 px-3 text-xs text-gray-500">
+            <span className="w-5" />
+            <span className="flex-1">列</span>
+            <span className="w-24 text-center shrink-0">プロジェクト行</span>
+            <span className="w-14 shrink-0" />
+          </div>
+        )}
         <ul className="border rounded-lg divide-y max-h-80 overflow-y-auto">
           {draft.map((col, index) => {
             const def = ganttColumnDef(col.key);
@@ -86,7 +113,37 @@ export default function GanttColumnSettingsModal({
                     {ganttColumnLabel(col.key)}
                   </span>
                 </label>
-                <div className="flex items-center gap-0.5">
+                {showProjectRowOptions && (
+                  <div className="w-24 shrink-0 flex justify-center">
+                    {def.projectRowValue === 'optional' ? (
+                      <label
+                        className={col.visible ? 'cursor-pointer' : 'cursor-default'}
+                        title={
+                          col.visible
+                            ? 'プロジェクト行にこの列の値を表示'
+                            : '列が非表示のため変更できません'
+                        }
+                      >
+                        <input
+                          type="checkbox"
+                          className="rounded border-gray-300 disabled:opacity-40"
+                          checked={col.showOnProjectRow}
+                          disabled={!col.visible}
+                          onChange={() => toggleShowOnProjectRow(col.key)}
+                        />
+                      </label>
+                    ) : (
+                      <span className="text-gray-300 select-none" title={
+                        def.projectRowValue === 'always'
+                          ? 'プロジェクト名は常に表示'
+                          : 'プロジェクト行に値はありません'
+                      }>
+                        —
+                      </span>
+                    )}
+                  </div>
+                )}
+                <div className="flex items-center gap-0.5 shrink-0">
                   <button
                     type="button"
                     className="p-1 rounded text-gray-500 hover:bg-gray-100 disabled:opacity-30"

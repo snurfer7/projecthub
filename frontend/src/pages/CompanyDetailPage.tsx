@@ -29,6 +29,7 @@ import {
   mergeGroupHierarchy,
   type GroupedUserOptionGroup,
 } from '../utils/groupedUserOptions';
+import { getProjectStatusBadgeClass, getProjectStatusLabel } from '../utils/projectStatus';
 
 
 const DEAL_STATUSES: { value: string; label: string; color: string }[] = [
@@ -1065,8 +1066,8 @@ export default function CompanyDetailPage() {
                       <span className="font-medium text-slate-800">{p.name}</span>
                       <span className="text-gray-400 text-sm ml-2">{p.identifier}</span>
                     </div>
-                    <span className={`px-2 py-0.5 rounded text-xs font-medium ${p.status === 'active' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-700'}`}>
-                      {p.status === 'active' ? '有効' : '終了'}
+                    <span className={`px-2 py-0.5 rounded text-xs font-medium ${getProjectStatusBadgeClass(p.status)}`}>
+                      {getProjectStatusLabel(p.status)}
                     </span>
                   </div>
                 </Link>

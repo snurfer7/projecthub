@@ -4,7 +4,7 @@
 
 ## 認証・ユーザー
 
-- **User** — id, email, firstName, lastName, role, isAdmin, landingPage, show*Menu, createdAt, groupMembers, status（`pending` \| `active` \| `inactive`）, **authMethod**（`password` \| `sso`）, **microsoftLinked**（boolean）, **uiPreferences**（個人 UI 設定。`gantt.columns` にガント左ペイン列の key / visible / width）, **permissions**（`Record<string, PermissionEntry>`）等。作業通知の配信先・種別は `GET /settings/notifications`（`UserNotificationSettings`）で取得し、`/auth/me` には含めない。
+- **User** — id, email, firstName, lastName, role, isAdmin, landingPage, show*Menu, createdAt, groupMembers, status（`pending` \| `active` \| `inactive`）, **authMethod**（`password` \| `sso`）, **microsoftLinked**（boolean）, **uiPreferences**（個人 UI 設定。`gantt.columns` にガント左ペイン列の key / visible / width / **showOnProjectRow**（ステータス／期日／予定工数／実工数のみ有効。false ならプロジェクト行は空白。省略時 true））, **permissions**（`Record<string, PermissionEntry>`）等。作業通知の配信先・種別は `GET /settings/notifications`（`UserNotificationSettings`）で取得し、`/auth/me` には含めない。
 - **NotificationChannel** — `email` \| `teams` \| `off`。
 - **UserNotificationSettings** — `channel`, `microsoftLinked`, `events`（`NotificationEventPref[]`）。
 - **NotificationEventPref** — `type`, `group`（`issue` \| `project` \| `deal` \| `activity`）, `name`, `enabled`, `defaultEnabled`。
@@ -29,7 +29,7 @@
 
 ## プロジェクト
 
-- **Project** — id, name, identifier, description, status, companyId, locationId, contactId, parentId, dueDate, remarks, createdAt, company, location, contact, parent, children, members, groups, relatedCompanies, **myPermissions**（当該ユーザーのロール権限マップ。詳細 GET 時）, _count。
+- **Project** — id, name, identifier, description, **status**（`active` \| `on_hold` \| `closed` \| `archived`。表示: 有効 / 保留 / 終了 / アーカイブ）, companyId, locationId, contactId, parentId, dueDate, remarks, createdAt, company, location, contact, parent, children, members, groups, relatedCompanies, **myPermissions**（当該ユーザーのロール権限マップ。詳細 GET 時）, **totalEstimatedHours** / **totalActualHours**（ガント API 応答時。チケット絞り込みに依存しないプロジェクト全体の工数合計）, _count。
 - **ProjectMember** — 個別割当のみ。userId, roles, user。**ProjectMemberRole** — roleId, role（グループ由来は `ProjectGroup.roleIds`）。
 - **ProjectGroup** — groupId, **roleIds**, group（`members` は API が実効メンバーへ展開済み）。
 - **ProjectRelatedCompany** — projectId, companyId, locationId, contactId, remarks, company, location, contact。

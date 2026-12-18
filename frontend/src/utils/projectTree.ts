@@ -60,8 +60,9 @@ export function createSortEntry(
 
 const STATUS_ORDER: Record<string, number> = {
   active: 0,
-  closed: 1,
-  archived: 2,
+  on_hold: 1,
+  closed: 2,
+  archived: 3,
 };
 
 function compareByName(a: Project, b: Project): number {

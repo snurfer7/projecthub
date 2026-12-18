@@ -13,6 +13,8 @@ export type IssueStatusSelectProps = {
   disabled?: boolean;
   /** md: チケット一覧 / sm: ガント左ペイン */
   size?: 'md' | 'sm';
+  /** ボタン（バッジ＋リング）全体に付与。インデントは pl ではなく ml を推奨 */
+  className?: string;
   'aria-label'?: string;
   onChange: (nextStatusId: number) => void;
 };
@@ -28,6 +30,7 @@ export default function IssueStatusSelect({
   workflow,
   disabled = false,
   size = 'md',
+  className = '',
   'aria-label': ariaLabel,
   onChange,
 }: IssueStatusSelectProps) {
@@ -111,7 +114,7 @@ export default function IssueStatusSelect({
           disabled
             ? 'cursor-default opacity-70'
             : 'cursor-pointer hover:ring-2 hover:ring-sky-300 focus:outline-none focus:ring-2 focus:ring-sky-400'
-        }`}
+        } ${className}`.trim()}
       >
         {label}
       </button>

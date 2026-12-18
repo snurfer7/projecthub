@@ -73,6 +73,7 @@ import {
 } from '../utils/dateRangeSpecify';
 import type { DateRangeSpecifyValue } from '../components/DateRangeSpecify';
 import { splitTimeRecordFilterSelection } from '../utils/timeRecordFilter';
+import { getProjectStatusBadgeClass, getProjectStatusLabel } from '../utils/projectStatus';
 
 export default function ProjectListPage() {
   const navigate = useNavigate();
@@ -971,14 +972,9 @@ export default function ProjectListPage() {
                   <td className="px-4 py-3 text-gray-600">{project._count?.issues || 0}</td>
                   <td className="px-4 py-3">
                     <span
-                      className={`inline-block px-2 py-1 rounded text-xs font-medium ${project.status === 'active'
-                        ? 'bg-green-100 text-green-700'
-                        : project.status === 'closed'
-                          ? 'bg-gray-100 text-gray-700'
-                          : 'bg-yellow-100 text-yellow-700'
-                        }`}
+                      className={`inline-block px-2 py-1 rounded text-xs font-medium ${getProjectStatusBadgeClass(project.status)}`}
                     >
-                      {project.status === 'active' ? '有効' : project.status === 'closed' ? '終了' : 'アーカイブ'}
+                      {getProjectStatusLabel(project.status)}
                     </span>
                   </td>
                 </tr>

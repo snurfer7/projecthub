@@ -4,7 +4,7 @@
 
 ## 認証・ユーザー
 
-- **User** — ユーザー。email, passwordHash, firstName, lastName, role, isAdmin, landingPage, show*Menu。**認証**: `authMethod`（`password` \| `sso`）, `microsoftOid`（Entra object id・ユニーク・任意）, `microsoftTenantId`（任意）。Microsoft 連携の主キーはメールではなく `microsoftOid`（UPN 変更後も継続）。SSO ログイン成功時（oid 一致）は `User.email` を Entra のログイン ID（UPN）へ自動同期する（他ユーザーと衝突時はスキップ）。**`notificationChannel`**（`email` \| `teams` \| `off`。既定 `email`）— 作業通知の全体配信先。**`uiPreferences`（JSON）** — 個人 UI 設定。現状はガント左ペイン列（`gantt.columns`: key / visible / width の配列。順序＝表示順。`ticket` は非表示不可）。GroupMember, ProjectMember, Issue（author / **IssueAssignee 経由の担当**）, TimeEntry, WikiPage, 各種 Comment、**UserNotificationPreference** 等と関連。**API アクセスはグループ経由の権限設定で制御**（`isAdmin` / `role=admin` でもバイパスしない）。
+- **User** — ユーザー。email, passwordHash, firstName, lastName, role, isAdmin, landingPage, show*Menu。**認証**: `authMethod`（`password` \| `sso`）, `microsoftOid`（Entra object id・ユニーク・任意）, `microsoftTenantId`（任意）。Microsoft 連携の主キーはメールではなく `microsoftOid`（UPN 変更後も継続）。SSO ログイン成功時（oid 一致）は `User.email` を Entra のログイン ID（UPN）へ自動同期する（他ユーザーと衝突時はスキップ）。**`notificationChannel`**（`email` \| `teams` \| `off`。既定 `email`）— 作業通知の全体配信先。**`uiPreferences`（JSON）** — 個人 UI 設定。現状はガント左ペイン列（`gantt.columns`: key / visible / width / **showOnProjectRow** の配列。順序＝表示順。`ticket` は非表示不可。プロジェクト行に値を出せるのは status / dueDate / estimated / actual のみで、`showOnProjectRow=false` なら空白）。GroupMember, ProjectMember, Issue（author / **IssueAssignee 経由の担当**）, TimeEntry, WikiPage, 各種 Comment、**UserNotificationPreference** 等と関連。**API アクセスはグループ経由の権限設定で制御**（`isAdmin` / `role=admin` でもバイパスしない）。
 - **UserNotificationPreference** — ユーザーごとの通知イベント ON/OFF。`userId` + `eventType`（ユニーク）、`enabled`。行が無い種別はカタログの初期値を使う。
 - **Group** — グループ。GroupMember で User と多対多。Issue の担当グループ、ProjectGroup、ProjectMemberRole の sourceGroup として使用。**`permissionSetId`（任意）** で PermissionSet を参照（1 グループ = 最大 1 権限設定）。**`position`** は親を持たないグループ同士の表示順。**GroupHierarchy** で親子の多対多（1 グループが複数親・複数子を持てる。DAG。循環参照不可）。
 - **GroupMember** — Group と User の多対多中間。ユーザーは複数グループに所属可能。**メンバーシップは親子階層を継承しない**（直接所属のみ）。
@@ -66,7 +66,7 @@
 
 ## プロジェクト・チケット・Wiki・工数
 
-- **Project** — プロジェクト。identifier（ユニーク）, status, company/location/contact（主契約・拠点・担当）, parent（親プロジェクト）。Issue, WikiPage, TimeEntry, ProjectComment, ProjectMember, ProjectGroup, ProjectRelatedCompany, Attachment, **Activity（N:N・`ActivityProject` 経由）**と関連。
+- **Project** — プロジェクト。identifier（ユニーク）, **status**（`active` \| `on_hold` \| `closed` \| `archived`。既定 `active`。遷移制限なし。表示名: 有効 / 保留 / 終了 / アーカイブ）, company/location/contact（主契約・拠点・担当）, parent（親プロジェクト）。Issue, WikiPage, TimeEntry, ProjectComment, ProjectMember, ProjectGroup, ProjectRelatedCompany, Attachment, **Activity（N:N・`ActivityProject` 経由）**と関連。
 - **ProjectMember** — プロジェクトへの**個別**メンバー割当。User と Project の多対多。ProjectMemberRole で個別ロールを持つ。グループ所属ユーザーはここに展開保存しない。
 - **ProjectMemberRole** — 個別メンバーのロール（`sourceGroupId` は廃止方向・新規付与しない）。
 - **ProjectGroup** — プロジェクトへのグループ割当。`groupId` と **`roleIds`（割当ロールの配列）** のみ保存。所属ユーザーは読み出し時に展開する。

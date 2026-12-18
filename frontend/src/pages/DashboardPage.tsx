@@ -7,6 +7,7 @@ import { formatCompanyName, generateIdentifier } from '../utils/format';
 import { getProjectSelectLabelParts } from '../utils/projectTree';
 import Combobox from '../components/Combobox';
 import TextInput from '../components/TextInput';
+import { getProjectStatusBadgeClass, getProjectStatusLabel } from '../utils/projectStatus';
 
 export default function DashboardPage() {
   const [projects, setProjects] = useState<Project[]>([]);
@@ -166,11 +167,8 @@ export default function DashboardPage() {
                 {project.description && <p className="text-sm text-gray-600 mt-2">{project.description}</p>}
               </div>
               <div className="text-right">
-                <span className={`inline-block px-2 py-1 rounded text-xs font-medium ${project.status === 'active' ? 'bg-green-100 text-green-700' :
-                    project.status === 'closed' ? 'bg-gray-100 text-gray-700' :
-                      'bg-yellow-100 text-yellow-700'
-                  }`}>
-                  {project.status === 'active' ? '有効' : project.status === 'closed' ? '終了' : 'アーカイブ'}
+                <span className={`inline-block px-2 py-1 rounded text-xs font-medium ${getProjectStatusBadgeClass(project.status)}`}>
+                  {getProjectStatusLabel(project.status)}
                 </span>
                 {project._count && (
                   <p className="text-sm text-gray-500 mt-2">チケット: {project._count.issues}</p>

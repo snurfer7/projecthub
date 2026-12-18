@@ -232,7 +232,7 @@ function formatAtom(value: string): string {
   if (value === SCHEDULE_UNSCHEDULED_VALUE) return value;
   if (/^g:\d+$/i.test(value)) return value;
   if (isDateRangeRelativePreset(value)) return value;
-  if (/^(active|closed|archived)$/.test(value)) return value;
+  if (/^(active|on_hold|closed|archived)$/.test(value)) return value;
   if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(value)) return value;
   return escapeFormulaString(value);
 }

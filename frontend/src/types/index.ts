@@ -94,6 +94,8 @@ export interface GanttColumnConfig {
   key: GanttColumnKey;
   visible: boolean;
   width: number;
+  /** プロジェクト行に値を表示するか。false のときプロジェクト行はその列が空白 */
+  showOnProjectRow: boolean;
 }
 
 export interface UserUiPreferences {
@@ -212,6 +214,10 @@ export interface Project {
   groups?: ProjectGroup[];
   relatedCompanies?: ProjectRelatedCompany[];
   myPermissions?: PermissionMap;
+  /** ガント等で付与。チケット絞り込みに依存しないプロジェクト全体の予定工数合計 */
+  totalEstimatedHours?: number;
+  /** ガント等で付与。チケット絞り込みに依存しないプロジェクト全体の実工数合計 */
+  totalActualHours?: number;
   _count?: { issues: number; wikiPages?: number; attachments?: number; timeEntries?: number; comments?: number };
 }
 

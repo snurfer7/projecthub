@@ -39,6 +39,7 @@ import {
   type FormulaScope,
 } from '../utils/projectFilterFormula';
 import type { IssueStatus, ProjectCompanyOption, Tracker } from '../types';
+import { PROJECT_STATUS_OPTIONS } from '../utils/projectStatus';
 import Combobox, { type ComboboxOption } from './Combobox';
 import DateInput from './DateInput';
 import Portal from './Portal';
@@ -82,11 +83,6 @@ const OPERATOR_CHIPS: OpChip[] = [
   { label: ')', insert: ')' },
 ];
 
-const PROJECT_STATUS_OPTIONS: ComboboxOption[] = [
-  { value: 'active', label: '有効' },
-  { value: 'closed', label: '終了' },
-  { value: 'archived', label: 'アーカイブ' },
-];
 
 /** dataTransfer のカスタム MIME はブラウザで不安定なため、text/plain + モジュール変数で運ぶ */
 const DRAG_TEXT_PREFIX = 'projecthub-formula:';

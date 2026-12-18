@@ -26,6 +26,40 @@ const issueInclude = {
   _count: { select: { comments: true, children: true } },
 } as const;
 
+/** チケット絞り込み条件に依存しない、プロジェクト単位の工数合計 */
+async function loadProjectHourTotals(projectIds: number[]) {
+  const totals = new Map<number, { totalEstimatedHours: number; totalActualHours: number }>();
+  if (projectIds.length === 0) return totals;
+
+  projectIds.forEach((id) => {
+    totals.set(id, { totalEstimatedHours: 0, totalActualHours: 0 });
+  });
+
+  const [estimatedRows, actualRows] = await Promise.all([
+    prisma.issue.groupBy({
+      by: ['projectId'],
+      where: { projectId: { in: projectIds } },
+      _sum: { estimatedHours: true },
+    }),
+    prisma.timeEntry.groupBy({
+      by: ['projectId'],
+      where: { projectId: { in: projectIds } },
+      _sum: { hours: true },
+    }),
+  ]);
+
+  for (const row of estimatedRows) {
+    const entry = totals.get(row.projectId);
+    if (entry) entry.totalEstimatedHours = row._sum.estimatedHours ?? 0;
+  }
+  for (const row of actualRows) {
+    const entry = totals.get(row.projectId);
+    if (entry) entry.totalActualHours = row._sum.hours ?? 0;
+  }
+
+  return totals;
+}
+
 async function loadGanttIssues(where: Record<string, unknown>) {
   const issues = await prisma.issue.findMany({
     where,
@@ -146,7 +180,7 @@ router.get(
 
       const project = await prisma.project.findUnique({
         where: { id: projectId },
-        select: { id: true, name: true, dueDate: true, parentId: true },
+        select: { id: true, name: true, status: true, dueDate: true, parentId: true },
       });
 
       if (!project) {
@@ -162,8 +196,12 @@ router.get(
       const filterStatusIds = parseNumericQueryIds(statusIds ?? statusId);
       if (filterStatusIds.length > 0) where.statusId = { in: filterStatusIds };
 
-      const issues = await loadGanttIssues(where);
-      res.json({ project, issues });
+      const [issues, hourTotals] = await Promise.all([
+        loadGanttIssues(where),
+        loadProjectHourTotals([projectId]),
+      ]);
+      const hours = hourTotals.get(projectId) ?? { totalEstimatedHours: 0, totalActualHours: 0 };
+      res.json({ project: { ...project, ...hours }, issues });
     } catch (e) {
       console.error('Gantt project error:', e);
       res.status(500).json({ error: 'ガントチャートデータの取得に失敗しました' });
@@ -190,6 +228,7 @@ router.get('/all', requirePermission('projects', 'use'), async (req: AuthRequest
           select: {
             id: true,
             name: true,
+            status: true,
             dueDate: true,
             parentId: true,
             companyId: true,
@@ -201,9 +240,11 @@ router.get('/all', requirePermission('projects', 'use'), async (req: AuthRequest
           orderBy: { name: 'asc' },
         });
 
+    const projectIds = projects.map((p) => p.id);
+
     // 有効プロジェクト配下のみ（日付未設定チケットも含む）
     const where: any = {
-      projectId: { in: projects.map((p) => p.id) },
+      projectId: { in: projectIds },
     };
     const filterTrackerIds = parseNumericQueryIds(trackerIds ?? trackerId);
     if (filterTrackerIds.length > 0) where.trackerId = { in: filterTrackerIds };
@@ -211,8 +252,18 @@ router.get('/all', requirePermission('projects', 'use'), async (req: AuthRequest
     const filterStatusIds = parseNumericQueryIds(statusIds ?? statusId);
     if (filterStatusIds.length > 0) where.statusId = { in: filterStatusIds };
 
-    const issues = projects.length === 0 ? [] : await loadGanttIssues(where);
-    res.json({ projects, issues });
+    const [issues, hourTotals] = await Promise.all([
+      projectIds.length === 0 ? Promise.resolve([]) : loadGanttIssues(where),
+      loadProjectHourTotals(projectIds),
+    ]);
+    // 工数合計はチケットの絞り込み条件に依存しない
+    res.json({
+      projects: projects.map((p) => ({
+        ...p,
+        ...(hourTotals.get(p.id) ?? { totalEstimatedHours: 0, totalActualHours: 0 }),
+      })),
+      issues,
+    });
   } catch (e) {
     console.error('Gantt all error:', e);
     res.status(500).json({ error: 'ガントチャートデータの取得に失敗しました' });

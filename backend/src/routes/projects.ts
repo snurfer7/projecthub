@@ -18,6 +18,7 @@ import {
   getProjectsEffectiveMemberUserIds,
 } from '../services/projectMembership';
 import { scheduleNotify } from '../services/notifications';
+import { isProjectStatus, PROJECT_STATUSES } from '../constants/projectStatuses';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -332,6 +333,11 @@ router.put('/:id', requirePermission('projects', 'use'), requireProjectPermissio
       select: { status: true, dueDate: true },
     });
     const { name, description, status, companyId, locationId, contactId, parentId, dueDate, remarks, relatedCompanies } = req.body;
+    if (status !== undefined && status !== null && status !== '' && !isProjectStatus(status)) {
+      return res.status(400).json({
+        error: `status は ${PROJECT_STATUSES.join(' / ')} のいずれかを指定してください`,
+      });
+    }
     const data: any = { name, description, status, remarks };
     if (companyId !== undefined) data.companyId = companyId ? Number(companyId) : null;
     if (locationId !== undefined) data.locationId = locationId ? Number(locationId) : null;
