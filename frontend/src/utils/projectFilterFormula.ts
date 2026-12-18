@@ -997,28 +997,70 @@ export function filterIssuesByFormula(issues: Issue[], formula: string): Issue[]
 }
 
 /**
+ * チケット条件に OR / NOT が含まれるか。
+ * 含まれる場合、API への単純な AND 抽出は誤りになるためクライアントで数式全体を評価する。
+ */
+export function issueFormulaNeedsFullClientEval(formula: string): boolean {
+  const parsed = parseProjectFormula(formula);
+  if (!parsed.ok || parsed.ast == null) return false;
+  return astHasOrOrNot(parsed.ast);
+}
+
+function astHasOrOrNot(ast: FormulaAst): boolean {
+  switch (ast.type) {
+    case 'or':
+    case 'not':
+      return true;
+    case 'and':
+      return astHasOrOrNot(ast.left) || astHasOrOrNot(ast.right);
+    default:
+      return false;
+  }
+}
+
+/**
  * ガント／カンバン／時間向け。
- * トラッカー・ステータス・担当者（未割当なし）は API 済みのためスキップし、
- * 期限・開始終了・未割当 OR のみ数式で再判定する。
+ * AND のみのときはトラッカー／ステータス／担当者（未割当なし）を API 済みとしてスキップし、
+ * 期限・開始終了・未割当 OR のみ再判定する。
+ * OR / NOT を含む数式は API 抽出できないためチケット条件をすべてクライアントで評価する。
  */
 export function filterIssuesByFormulaClient(issues: Issue[], formula: string): Issue[] {
   const parsed = parseProjectFormula(formula);
   if (!parsed.ok || parsed.ast == null) return issues;
+  if (astHasOrOrNot(parsed.ast)) {
+    return issues.filter((i) => evaluateIssueFormula(i, parsed.ast!));
+  }
   return issues.filter((i) => evaluateIssueFormulaClient(i, parsed.ast!));
 }
 
-/** API 用にチケット条件を数式から抽出 */
+/** API 用にチケット条件を数式から抽出（AND 連結の単純条件のみ。OR / NOT 時は API 項目を出さない） */
 export function extractIssueFilterFromFormula(formula: string): IssueFilterCriteria {
   const base = defaultIssueFilterCriteria();
   const spans = findConditionSpans(formula).filter((s) => fieldScope(s.field) === 'issue');
+  const pushApiFields = !issueFormulaNeedsFullClientEval(formula);
   for (const span of spans) {
     const values = span.values.filter((v) => v !== '' && v !== '0');
-    if (span.field === 'issue.tracker') base.trackerIds = values;
-    if (span.field === 'issue.status') base.statusIds = values;
-    if (span.field === 'issue.assignee') {
-      base.includeUnassigned = values.includes(UNASSIGNED_ASSIGNEE_VALUE);
-      base.assignedToIds = values.filter((v) => v !== UNASSIGNED_ASSIGNEE_VALUE && !/^g:/i.test(v));
-      base.assignedToGroupIds = values.filter((v) => /^g:/i.test(v)).map((v) => v.replace(/^g:/i, ''));
+    if (pushApiFields && span.field === 'issue.tracker') {
+      base.trackerIds = [...new Set([...base.trackerIds.map(String), ...values.map(String)])];
+    }
+    if (pushApiFields && span.field === 'issue.status') {
+      base.statusIds = [...new Set([...base.statusIds.map(String), ...values.map(String)])];
+    }
+    if (pushApiFields && span.field === 'issue.assignee') {
+      base.includeUnassigned =
+        base.includeUnassigned || values.includes(UNASSIGNED_ASSIGNEE_VALUE);
+      base.assignedToIds = [
+        ...new Set([
+          ...base.assignedToIds.map(String),
+          ...values.filter((v) => v !== UNASSIGNED_ASSIGNEE_VALUE && !/^g:/i.test(v)),
+        ]),
+      ];
+      base.assignedToGroupIds = [
+        ...new Set([
+          ...base.assignedToGroupIds.map(String),
+          ...values.filter((v) => /^g:/i.test(v)).map((v) => v.replace(/^g:/i, '')),
+        ]),
+      ];
     }
     if (span.field === 'issue.dueDate' && values.length > 0) {
       const constraint = dateConstraintFromSpan(span);

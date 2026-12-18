@@ -143,6 +143,7 @@ export {
   filterIssuesByFormula,
   filterIssuesByFormulaClient,
   extractIssueFilterFromFormula,
+  issueFormulaNeedsFullClientEval,
   matchesProjectFormula,
   matchesIssueFormula,
   parseProjectFormula,
