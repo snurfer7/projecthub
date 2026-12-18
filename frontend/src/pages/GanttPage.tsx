@@ -19,6 +19,7 @@ import {
   extractIssueFilterFromFormula,
   filterIssuesByFormulaClient,
 } from '../utils/projectFilterFormula';
+import TabSectionHeader from '../components/TabSectionHeader';
 
 type ZoomLevel = 'day' | 'month' | 'year';
 
@@ -96,9 +97,7 @@ export default function GanttPage() {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-6">
-        <h2 className="text-lg font-semibold text-slate-700">ガントチャート</h2>
-      </div>
+      <TabSectionHeader title="ガントチャート" />
       <div className="mb-4">
         <IssueFormulaSearchPanel
           formula={issueFormula}

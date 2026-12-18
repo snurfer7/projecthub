@@ -8,6 +8,7 @@ import WikiContent from '../components/Wiki/WikiContent';
 import WikiEditor from '../components/Wiki/WikiEditor';
 import ConfirmationModal from '../components/ConfirmationModal';
 import { usePermissions } from '../hooks/usePermissions';
+import TabSectionHeader from '../components/TabSectionHeader';
 import type { ProjectOutletContext } from './ProjectDetailPage';
 
 export default function WikiListPage() {
@@ -132,9 +133,7 @@ export default function WikiListPage() {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-6">
-        <h2 className="text-lg font-semibold text-slate-700">Wiki</h2>
-      </div>
+      <TabSectionHeader title="Wiki" />
       <div className="flex flex-col md:flex-row gap-6 min-h-[500px]">
       <WikiSidebar
         pages={pages}

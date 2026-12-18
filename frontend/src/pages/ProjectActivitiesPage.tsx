@@ -8,6 +8,7 @@ import { usePermissions } from '../hooks/usePermissions';
 import { useAuth } from '../hooks/useAuth';
 import Modal from '../components/Modal';
 import Combobox from '../components/Combobox';
+import TabSectionHeader, { tabSectionPrimaryButtonClass } from '../components/TabSectionHeader';
 import type { ProjectOutletContext } from './ProjectDetailPage';
 
 const ACTIVITY_TYPES: { value: string; label: string; icon: string }[] = [
@@ -151,13 +152,7 @@ export default function ProjectActivitiesPage() {
 
   return (
     <div>
-      <div className="flex justify-between items-center mb-4">
-        <div className="flex items-center gap-3">
-          <h2 className="text-lg font-semibold text-slate-700">活動履歴</h2>
-          {activities.length > 0 && (
-            <span className="text-sm text-gray-500">{activities.length} 件</span>
-          )}
-        </div>
+      <TabSectionHeader title="活動履歴" count={activities.length > 0 ? activities.length : undefined}>
         <div className="flex items-center gap-3">
           {canInput('companies.activities') && companyOptions.length === 0 && (
             <span className="text-xs text-amber-600">プロジェクト設定で企業を紐づけてください</span>
@@ -167,13 +162,13 @@ export default function ProjectActivitiesPage() {
               type="button"
               onClick={openLinkModal}
               disabled={!canLink}
-              className="bg-sky-600 text-white px-4 py-2 rounded-md hover:bg-sky-700 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+              className={tabSectionPrimaryButtonClass}
             >
               紐づけ
             </button>
           )}
         </div>
-      </div>
+      </TabSectionHeader>
 
       <div className="space-y-3">
         {activities.map((a) => (

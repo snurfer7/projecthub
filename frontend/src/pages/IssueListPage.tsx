@@ -11,6 +11,7 @@ import IssueListSortModal from '../components/IssueListSortModal';
 import { usePermissions } from '../hooks/usePermissions';
 import { useAuth } from '../hooks/useAuth';
 import PermissionGate from '../components/PermissionGate';
+import TabSectionHeader, { tabSectionPrimaryButtonClass } from '../components/TabSectionHeader';
 import type { ProjectOutletContext } from './ProjectDetailPage';
 import { issueAssigneeUsers } from '../utils/issueAssignees';
 import { buildIssueListQueryParams } from '../utils/issueListQueryParams';
@@ -170,20 +171,19 @@ export default function IssueListPage() {
   return (
     <>
       <div className="mb-6">
-        <div className="flex items-center justify-between mb-6">
-          <h2 className="text-lg font-semibold text-slate-700">チケット一覧</h2>
+        <TabSectionHeader title="チケット一覧">
           <PermissionGate code="projects.issues" action="input" permissions={projectPermissions}>
             <button
               onClick={() => {
                 setCopyFromIssueId(null);
                 setIsNewIssueModalOpen(true);
               }}
-              className="bg-sky-600 text-white px-4 py-2 rounded-md text-sm hover:bg-sky-700 cursor-pointer"
+              className={tabSectionPrimaryButtonClass}
             >
               新規チケット
             </button>
           </PermissionGate>
-        </div>
+        </TabSectionHeader>
 
         <div className="mb-6">
           <IssueFormulaSearchPanel

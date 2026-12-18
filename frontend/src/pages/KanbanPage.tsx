@@ -22,6 +22,7 @@ import {
   extractIssueFilterFromFormula,
   filterIssuesByFormulaClient,
 } from '../utils/projectFilterFormula';
+import TabSectionHeader, { tabSectionPrimaryButtonClass } from '../components/TabSectionHeader';
 import type { ProjectOutletContext } from './ProjectDetailPage';
 
 export default function KanbanPage() {
@@ -154,19 +155,18 @@ export default function KanbanPage() {
 
   return (
     <div className="flex flex-col h-[calc(100vh-64px)] overflow-hidden">
-      <div className="px-6 pb-3 flex-shrink-0">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-lg font-semibold text-slate-700">カンバンボード</h2>
+      <div className="pb-3 flex-shrink-0">
+        <TabSectionHeader title="カンバンボード">
           {canEditIssues && (
           <button
             onClick={() => { setNewIssueStatusId(undefined); setIsNewIssueModalOpen(true); }}
-            className="bg-sky-600 text-white px-4 py-2 rounded-md text-sm hover:bg-sky-700 transition-colors flex items-center gap-1.5"
+            className={tabSectionPrimaryButtonClass}
           >
             <Plus size={16} className="w-4 h-4" />
             新規チケット
           </button>
           )}
-        </div>
+        </TabSectionHeader>
         <IssueFormulaSearchPanel
           formula={issueFormula}
           onFormulaChange={setIssueFormula}

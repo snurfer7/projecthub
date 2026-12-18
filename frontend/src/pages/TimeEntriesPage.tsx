@@ -3,6 +3,7 @@ import { TimeEntry, PermissionMap } from '../types';
 import TimeEntryModal from '../components/TimeEntryModal';
 import { usePermissions } from '../hooks/usePermissions';
 import type { ProjectOutletContext } from './ProjectDetailPage';
+import TabSectionHeader, { tabSectionPrimaryButtonClass } from '../components/TabSectionHeader';
 
 import { useState, useEffect } from 'react';
 import { useParams, Link, useOutletContext } from 'react-router-dom';
@@ -50,16 +51,16 @@ export default function TimeEntriesPage() {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h2 className="text-lg font-semibold text-slate-700">時間記録</h2>
-          <p className="text-sm text-gray-500 mt-2">合計: {totalHours.toFixed(1)} 時間</p>
-        </div>
+      <TabSectionHeader
+        title="時間記録"
+        subtitle={<p className="text-sm text-gray-500 mt-2">合計: {totalHours.toFixed(1)} 時間</p>}
+      >
         {canEditTime && (
-        <button onClick={() => setShowForm(true)}
-          className="bg-sky-600 text-white px-4 py-2 rounded-md text-sm hover:bg-sky-700">記録を追加</button>
+        <button onClick={() => setShowForm(true)} className={tabSectionPrimaryButtonClass}>
+          記録を追加
+        </button>
         )}
-      </div>
+      </TabSectionHeader>
 
       <TimeEntryModal
         isOpen={showForm}

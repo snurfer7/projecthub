@@ -7,6 +7,7 @@ import { formatCompanyName, formatContactDisplayName } from '../utils/format';
 import ConfirmationModal from '../components/ConfirmationModal';
 import Combobox from '../components/Combobox';
 import { usePermissions } from '../hooks/usePermissions';
+import TabSectionHeader from '../components/TabSectionHeader';
 import type { ProjectOutletContext } from './ProjectDetailPage';
 import {
   type GroupedUserOptionGroup,
@@ -409,14 +410,13 @@ export default function ProjectOverview() {
             {/* Project Info Section */}
             {canViewProjectInfo && (
             <div className="mb-6">
-                <div className="flex items-center justify-between mb-6">
-                    <h2 className="text-lg font-semibold text-slate-700">プロジェクト情報</h2>
+                <TabSectionHeader title="プロジェクト情報">
                     {canEditProjectInfo && (
                         <button onClick={openSettings} className="text-sky-600 hover:text-sky-700 text-sm font-medium flex items-center gap-1">
                             <Pencil className="w-4 h-4" />設定
                         </button>
                     )}
-                </div>
+                </TabSectionHeader>
                 <div className="bg-white rounded-lg shadow p-6">
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-sm mb-8">
                         <div><div className="text-gray-500 mb-1">識別子</div><div className="text-slate-800 font-medium">{project.identifier}</div></div>
@@ -503,9 +503,7 @@ export default function ProjectOverview() {
             {/* Members Section (Refined Redmine Style) */}
             {canViewMembers && (
             <div className="mb-6">
-                <div className="flex justify-between items-center mb-4">
-                    <h2 className="text-lg font-semibold text-slate-700">メンバー</h2>
-                </div>
+                <TabSectionHeader title="メンバー" />
                 <div className="bg-white rounded-lg shadow overflow-hidden">
                     <div className="flex gap-0 divide-x flex-col md:flex-row">
                         {/* Table Column */}

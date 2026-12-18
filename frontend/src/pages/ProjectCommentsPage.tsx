@@ -8,6 +8,7 @@ import { usePermissions } from '../hooks/usePermissions';
 import MarkdownRenderer from '../components/MarkdownRenderer';
 import ConfirmationModal from '../components/ConfirmationModal';
 import CommentModal from '../components/CommentModal';
+import TabSectionHeader, { tabSectionPrimaryButtonClass } from '../components/TabSectionHeader';
 import type { ProjectOutletContext } from './ProjectDetailPage';
 
 export default function ProjectCommentsPage() {
@@ -105,18 +106,17 @@ export default function ProjectCommentsPage() {
 
     return (
         <div>
-            <div className="flex items-center justify-between mb-6">
-                <h2 className="text-lg font-semibold text-slate-700">コメント ({comments.length})</h2>
+            <TabSectionHeader title="コメント" count={comments.length}>
                 {canEditComments && (
                 <button
                     onClick={handleOpenCreateModal}
-                    className="flex items-center gap-1.5 bg-sky-600 text-white px-3 py-1.5 rounded text-xs font-medium hover:bg-sky-700 transition-colors shadow-sm"
+                    className={tabSectionPrimaryButtonClass}
                 >
-                    <Send className="w-3.5 h-3.5" />
+                    <Send className="w-4 h-4" />
                     コメントを追加
                 </button>
                 )}
-            </div>
+            </TabSectionHeader>
             <div className="bg-white rounded-lg shadow-sm border border-slate-200 overflow-hidden relative">
             <div className="p-6 space-y-6">
                 {comments.length === 0 ? (
