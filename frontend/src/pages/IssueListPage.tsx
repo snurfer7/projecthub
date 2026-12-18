@@ -2,12 +2,14 @@ import { useState, useEffect, useMemo } from 'react';
 import { useParams, useOutletContext } from 'react-router-dom';
 import { Pencil, Trash2, Users, ChevronRight, ChevronDown } from 'lucide-react';
 import api from '../api/client';
-import { Issue, PermissionMap } from '../types';
+import { Issue, IssueMetaWorkflow, IssuePriority, IssueStatus, PermissionMap } from '../types';
 import { IssueFormModal } from '../components/IssueForm';
 import ConfirmationModal from '../components/ConfirmationModal';
 import IssueDetailModal from '../components/IssueDetailModal';
 import IssueFormulaSearchPanel from '../components/IssueFormulaSearchPanel';
 import IssueListSortModal from '../components/IssueListSortModal';
+import IssuePrioritySelect, { priorityTextClass } from '../components/IssuePrioritySelect';
+import IssueStatusSelect from '../components/IssueStatusSelect';
 import { usePermissions } from '../hooks/usePermissions';
 import { useAuth } from '../hooks/useAuth';
 import PermissionGate from '../components/PermissionGate';
@@ -15,6 +17,7 @@ import TabSectionHeader, { tabSectionPrimaryButtonClass } from '../components/Ta
 import type { ProjectOutletContext } from './ProjectDetailPage';
 import { issueAssigneeUsers } from '../utils/issueAssignees';
 import { buildIssueListQueryParams } from '../utils/issueListQueryParams';
+import { prepareIssueStatusPut } from '../utils/issueStatusUpdate';
 import {
   DEFAULT_ISSUE_LIST_SORT,
   sortSiblingIssues,
@@ -93,8 +96,18 @@ export default function IssueListPage() {
   const { user } = useAuth();
   const outlet = useOutletContext<ProjectOutletContext | null>();
   const projectPermissions: PermissionMap = outlet?.myPermissions ?? {};
-  const { canInput } = usePermissions(projectPermissions);
+  const { canInput, canInputField } = usePermissions(projectPermissions);
+  const canEditStatus =
+    canInput('projects.issues') && canInputField('projects.issues.fields.status');
+  const canEditPriority =
+    canInput('projects.issues') && canInputField('projects.issues.fields.priority');
+  const canUpdateEndDate = canInputField('projects.issues.fields.endDateTime');
   const [issues, setIssues] = useState<Issue[]>([]);
+  const [statuses, setStatuses] = useState<IssueStatus[]>([]);
+  const [priorities, setPriorities] = useState<IssuePriority[]>([]);
+  const [workflow, setWorkflow] = useState<IssueMetaWorkflow | undefined>();
+  const [systemEndTime, setSystemEndTime] = useState('18:00');
+  const [updatingIssueIds, setUpdatingIssueIds] = useState<Set<number>>(() => new Set());
   const [issueFormula, setIssueFormula] = useState('');
   const [issueSort, setIssueSort] = useState<IssueListSort[]>(() => [...DEFAULT_ISSUE_LIST_SORT]);
   const [showIssueSortModal, setShowIssueSortModal] = useState(false);
@@ -133,6 +146,18 @@ export default function IssueListPage() {
     issueFilter.includeUnassigned,
   ]);
 
+  useEffect(() => {
+    if (!projectId) return;
+    api.get('/issues/meta/options', { params: { projectId } }).then((res) => {
+      setStatuses(res.data.statuses ?? []);
+      setPriorities(res.data.priorities ?? []);
+      setWorkflow(res.data.workflow);
+    }).catch(() => {});
+    api.get('/settings/calendar').then((res) => {
+      if (res.data?.endTime) setSystemEndTime(res.data.endTime);
+    }).catch(() => {});
+  }, [projectId]);
+
   const filteredIssues = useMemo(
     () => filterIssuesByFormulaClient(issues, issueFormula),
     [issues, issueFormula],
@@ -162,10 +187,82 @@ export default function IssueListPage() {
     }
   };
 
-  const priorityColor = (name: string) => {
-    if (name === '今すぐ' || name === '急いで') return 'text-red-600';
-    if (name === '高め') return 'text-orange-500';
-    return 'text-gray-600';
+  const handleStatusChange = async (issue: Issue, nextStatusId: number) => {
+    if (!canEditStatus) return;
+    const nextStatus = statuses.find((s) => s.id === nextStatusId);
+    const currentIsClosed =
+      issue.status?.isClosed ?? statuses.find((s) => s.id === issue.statusId)?.isClosed ?? false;
+    const body = prepareIssueStatusPut({
+      currentStatusId: issue.statusId,
+      nextStatusId,
+      currentIsClosed,
+      nextStatus,
+      canUpdateEndDate,
+      existingEndDate: issue.endDate,
+      systemEndTime,
+    });
+    if (!body) return;
+
+    const previous = { statusId: issue.statusId, status: issue.status, endDate: issue.endDate };
+    setIssues((prev) =>
+      prev.map((i) =>
+        i.id === issue.id
+          ? {
+              ...i,
+              statusId: body.statusId,
+              status: nextStatus ?? i.status,
+              ...(body.endDate ? { endDate: body.endDate } : {}),
+            }
+          : i,
+      ),
+    );
+    setUpdatingIssueIds((prev) => new Set(prev).add(issue.id));
+    try {
+      await api.put(`/issues/${issue.id}`, body);
+    } catch (e: any) {
+      setIssues((prev) =>
+        prev.map((i) => (i.id === issue.id ? { ...i, ...previous } : i)),
+      );
+      alert(e.response?.data?.error || 'ステータスの更新に失敗しました');
+    } finally {
+      setUpdatingIssueIds((prev) => {
+        const next = new Set(prev);
+        next.delete(issue.id);
+        return next;
+      });
+    }
+  };
+
+  const handlePriorityChange = async (issue: Issue, nextPriorityId: number) => {
+    if (!canEditPriority || issue.priorityId === nextPriorityId) return;
+    const nextPriority = priorities.find((p) => p.id === nextPriorityId);
+    const previous = { priorityId: issue.priorityId, priority: issue.priority };
+    setIssues((prev) =>
+      prev.map((i) =>
+        i.id === issue.id
+          ? {
+              ...i,
+              priorityId: nextPriorityId,
+              priority: nextPriority ?? i.priority,
+            }
+          : i,
+      ),
+    );
+    setUpdatingIssueIds((prev) => new Set(prev).add(issue.id));
+    try {
+      await api.put(`/issues/${issue.id}`, { priorityId: nextPriorityId });
+    } catch (e: any) {
+      setIssues((prev) =>
+        prev.map((i) => (i.id === issue.id ? { ...i, ...previous } : i)),
+      );
+      alert(e.response?.data?.error || '優先度の更新に失敗しました');
+    } finally {
+      setUpdatingIssueIds((prev) => {
+        const next = new Set(prev);
+        next.delete(issue.id);
+        return next;
+      });
+    }
   };
 
   return (
@@ -247,16 +344,43 @@ export default function IssueListPage() {
                     </div>
                   </td>
                   <td className="px-4 py-3">
-                    <span
-                      className={`px-2 py-0.5 rounded text-xs font-medium ${
-                        issue.status?.isClosed ? 'bg-gray-100 text-gray-600' : 'bg-green-100 text-green-700'
-                      }`}
-                    >
-                      {issue.status?.name}
-                    </span>
+                    {canEditStatus && !hasChildren ? (
+                      <IssueStatusSelect
+                        statusId={issue.statusId}
+                        statusName={issue.status?.name}
+                        isClosed={issue.status?.isClosed}
+                        statuses={statuses}
+                        workflow={workflow}
+                        disabled={updatingIssueIds.has(issue.id)}
+                        aria-label={`チケット #${issue.id} のステータス`}
+                        onChange={(nextStatusId) => handleStatusChange(issue, nextStatusId)}
+                      />
+                    ) : (
+                      <span
+                        className={`px-2 py-0.5 rounded text-xs font-medium ${
+                          issue.status?.isClosed ? 'bg-gray-100 text-gray-600' : 'bg-green-100 text-green-700'
+                        }`}
+                        title={hasChildren ? '子チケットから算出' : undefined}
+                      >
+                        {issue.status?.name}
+                      </span>
+                    )}
                   </td>
-                  <td className={`px-4 py-3 font-medium ${priorityColor(issue.priority?.name || '')}`}>
-                    {issue.priority?.name}
+                  <td className="px-4 py-3">
+                    {canEditPriority ? (
+                      <IssuePrioritySelect
+                        priorityId={issue.priorityId}
+                        priorityName={issue.priority?.name}
+                        priorities={priorities}
+                        disabled={updatingIssueIds.has(issue.id)}
+                        aria-label={`チケット #${issue.id} の優先度`}
+                        onChange={(nextPriorityId) => handlePriorityChange(issue, nextPriorityId)}
+                      />
+                    ) : (
+                      <span className={`font-medium ${priorityTextClass(issue.priority?.name || '')}`}>
+                        {issue.priority?.name}
+                      </span>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-gray-600">
                     {(() => {

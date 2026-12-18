@@ -2,10 +2,12 @@ import { useState, useEffect, useMemo, useRef, useCallback, type MouseEvent as R
 import { Link } from 'react-router-dom';
 import { FoldVertical, UnfoldVertical, MessageSquare, Columns3, GripVertical } from 'lucide-react';
 import api from '../api/client';
-import { Issue, IssueComment, Tracker, IssueStatus, IssuePriority, Project, SystemSetting } from '../types';
+import { Issue, IssueComment, Tracker, IssueStatus, IssuePriority, Project, SystemSetting, IssueMetaWorkflow } from '../types';
 import Modal from './Modal';
 import { IssueFormModal } from './IssueForm';
 import IssueDetail from './IssueDetail';
+import IssuePrioritySelect, { priorityTextClass } from './IssuePrioritySelect';
+import IssueStatusSelect from './IssueStatusSelect';
 import MarkdownRenderer from './MarkdownRenderer';
 import { useAuth } from '../hooks/useAuth';
 import { formatEstimatedHours, formatDateToYYYYMMDD } from '../utils/format';
@@ -16,8 +18,10 @@ import { filterProjectsKeepingAncestorsOfTicketed, sortSiblingProjects, type Pro
 import { orderIssuesHierarchically, type IssueListSort } from '../utils/issueSort';
 import type { PermissionMap } from '../types';
 import { usePermissions } from '../hooks/usePermissions';
+import { codesForFieldInputCheck } from '../constants/fieldPermissionAliases';
 import { prefetchProjectPermissions, projectMapCanInput, getCachedProjectPermissions } from '../utils/projectPermissionsCache';
 import { formatIssueAssignees, issueHasAssigneeUser, isIssueUnassigned } from '../utils/issueAssignees';
+import { prepareIssueStatusPut } from '../utils/issueStatusUpdate';
 import {
   ganttColumnDef,
   ganttColumnLabel,
@@ -28,6 +32,14 @@ import {
   type GanttColumnKey,
 } from '../utils/ganttColumns';
 import GanttColumnSettingsModal from './GanttColumnSettingsModal';
+
+export type GanttIssueUpdateData = {
+  startDate?: string;
+  endDate?: string;
+  dueDate?: string;
+  statusId?: number;
+  priorityId?: number;
+};
 
 interface GanttChartProps {
   issues: Issue[];
@@ -41,7 +53,7 @@ interface GanttChartProps {
   issueSort?: IssueListSort[];
   /** チケット作成・編集モーダル用のプロジェクトロール権限（単一プロジェクト時） */
   issueFormPermissions?: PermissionMap;
-  onUpdateIssue: (id: number, data: { startDate?: string; endDate?: string; dueDate?: string }) => Promise<void>;
+  onUpdateIssue: (id: number, data: GanttIssueUpdateData) => Promise<void>;
   onIssueCreated?: () => void;
   onRelationCreated?: (fromId: number, toId: number) => Promise<void>;
   systemSettings?: SystemSetting;
@@ -87,12 +99,6 @@ const GANTT_BAR_CENTER_OFFSET = GANTT_BAR_TOP + GANTT_BAR_HEIGHT / 2;
 const GANTT_HEADER_BORDER = 1;
 /** 左右スクロールでバーが枠外に出たときに残す末端の幅 (px) */
 const GANTT_BAR_EDGE_TIP = 8;
-
-function ganttPriorityClass(name: string): string {
-  if (name === '今すぐ' || name === '急いで') return 'text-red-600';
-  if (name === '高め') return 'text-orange-500';
-  return 'text-gray-600';
-}
 
 function formatCompactDateTime(value?: string | null): string {
   if (!value) return '';
@@ -621,7 +627,10 @@ export default function GanttChart({
   const { user, patchUser } = useAuth();
   const [resolvedFormPermissions, setResolvedFormPermissions] = useState<PermissionMap>(issueFormPermissions ?? {});
   const [permByProject, setPermByProject] = useState<Record<number, PermissionMap>>({});
-  const { canInput: canInputResolved } = usePermissions(resolvedFormPermissions);
+  const [workflowByProject, setWorkflowByProject] = useState<Record<number, IssueMetaWorkflow | null>>({});
+  const [priorities, setPriorities] = useState<IssuePriority[]>([]);
+  const [updatingIssueFieldIds, setUpdatingIssueFieldIds] = useState<Set<number>>(() => new Set());
+  const { canInput: canInputResolved, canInputField: canInputFieldResolved } = usePermissions(resolvedFormPermissions);
   const [columns, setColumns] = useState<GanttColumnConfig[]>(() =>
     normalizeGanttColumns(user?.uiPreferences?.gantt?.columns)
   );
@@ -728,6 +737,29 @@ export default function GanttChart({
       return projectMapCanInput(permByProject[projectId], 'projects.issues');
     },
     [issueFormPermissions, canInputResolved, permByProject]
+  );
+
+  const canInputFieldForProject = useCallback(
+    (projectId: number, fieldCode: string) => {
+      if (issueFormPermissions) return canInputFieldResolved(fieldCode);
+      const map = permByProject[projectId];
+      return codesForFieldInputCheck(fieldCode).some((c) => projectMapCanInput(map, c));
+    },
+    [issueFormPermissions, canInputFieldResolved, permByProject]
+  );
+
+  const canEditStatusForProject = useCallback(
+    (projectId: number) =>
+      canInputIssuesForProject(projectId) &&
+      canInputFieldForProject(projectId, 'projects.issues.fields.status'),
+    [canInputIssuesForProject, canInputFieldForProject]
+  );
+
+  const canEditPriorityForProject = useCallback(
+    (projectId: number) =>
+      canInputIssuesForProject(projectId) &&
+      canInputFieldForProject(projectId, 'projects.issues.fields.priority'),
+    [canInputIssuesForProject, canInputFieldForProject]
   );
 
   const loadFormPermissionsForProject = async (pid: number) => {
@@ -1024,9 +1056,110 @@ export default function GanttChart({
     api.get('/issues/meta/options').then((res) => {
       setTrackers(res.data.trackers);
       setStatuses(res.data.statuses);
+      setPriorities(res.data.priorities ?? []);
       setAssignees(res.data.users);
     });
   }, []);
+
+  const workflowProjectIdsKey = useMemo(() => {
+    const ids = [
+      ...new Set([
+        ...(projects?.map((p) => p.id) ?? []),
+        ...issues.map((i) => i.projectId),
+      ]),
+    ].filter((id) => Number.isFinite(id) && id > 0);
+    ids.sort((a, b) => a - b);
+    return ids.join(',');
+  }, [issues, projects]);
+
+  useEffect(() => {
+    if (!workflowProjectIdsKey) {
+      setWorkflowByProject({});
+      return;
+    }
+    const ids = workflowProjectIdsKey.split(',').map(Number);
+    let cancelled = false;
+    Promise.all(
+      ids.map(async (id) => {
+        try {
+          const res = await api.get('/issues/meta/options', { params: { projectId: id } });
+          return [id, (res.data.workflow as IssueMetaWorkflow | undefined) ?? null] as const;
+        } catch {
+          return [id, null] as const;
+        }
+      }),
+    ).then((entries) => {
+      if (!cancelled) setWorkflowByProject(Object.fromEntries(entries));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [workflowProjectIdsKey]);
+
+  const handleStatusChange = useCallback(
+    async (issue: Issue, nextStatusId: number) => {
+      if (!canEditStatusForProject(issue.projectId)) return;
+      if (issueHasChildren(issue, issues)) return;
+
+      const nextStatus = statuses.find((s) => s.id === nextStatusId);
+      const currentIsClosed =
+        issue.status?.isClosed
+        ?? statuses.find((s) => s.id === issue.statusId)?.isClosed
+        ?? false;
+      const body = prepareIssueStatusPut({
+        currentStatusId: issue.statusId,
+        nextStatusId,
+        currentIsClosed,
+        nextStatus,
+        canUpdateEndDate: canInputFieldForProject(issue.projectId, 'projects.issues.fields.endDateTime'),
+        existingEndDate: issue.endDate,
+        systemEndTime: systemSettings?.endTime ?? '18:00',
+      });
+      if (!body) return;
+
+      setUpdatingIssueFieldIds((prev) => new Set(prev).add(issue.id));
+      try {
+        await onUpdateIssue(issue.id, body);
+      } catch (e: any) {
+        alert(e.response?.data?.error || 'ステータスの更新に失敗しました');
+      } finally {
+        setUpdatingIssueFieldIds((prev) => {
+          const next = new Set(prev);
+          next.delete(issue.id);
+          return next;
+        });
+      }
+    },
+    [
+      canEditStatusForProject,
+      canInputFieldForProject,
+      issues,
+      onUpdateIssue,
+      statuses,
+      systemSettings?.endTime,
+    ]
+  );
+
+  const handlePriorityChange = useCallback(
+    async (issue: Issue, nextPriorityId: number) => {
+      if (!canEditPriorityForProject(issue.projectId)) return;
+      if (issue.priorityId === nextPriorityId) return;
+
+      setUpdatingIssueFieldIds((prev) => new Set(prev).add(issue.id));
+      try {
+        await onUpdateIssue(issue.id, { priorityId: nextPriorityId });
+      } catch (e: any) {
+        alert(e.response?.data?.error || '優先度の更新に失敗しました');
+      } finally {
+        setUpdatingIssueFieldIds((prev) => {
+          const next = new Set(prev);
+          next.delete(issue.id);
+          return next;
+        });
+      }
+    },
+    [canEditPriorityForProject, onUpdateIssue]
+  );
 
   const filteredIssues = useMemo(() => {
     return issues.filter((issue) => {
@@ -2143,29 +2276,68 @@ export default function GanttChart({
                                     )}
                                   </>
                                 );
-                              case 'priority':
+                              case 'priority': {
+                                if (canEditPriorityForProject(issue.projectId)) {
+                                  return (
+                                    <IssuePrioritySelect
+                                      priorityId={issue.priorityId}
+                                      priorityName={issue.priority?.name}
+                                      priorities={priorities}
+                                      disabled={updatingIssueFieldIds.has(issue.id)}
+                                      size="sm"
+                                      aria-label={`チケット #${issue.id} の優先度`}
+                                      onChange={(nextPriorityId) => {
+                                        void handlePriorityChange(issue, nextPriorityId);
+                                      }}
+                                    />
+                                  );
+                                }
                                 return (
-                                  <span className={`truncate font-medium ${ganttPriorityClass(issue.priority?.name || '')}`} title={issue.priority?.name}>
+                                  <span
+                                    className={`truncate font-medium ${priorityTextClass(issue.priority?.name || '')}`}
+                                    title={issue.priority?.name}
+                                  >
                                     {issue.priority?.name || ''}
                                   </span>
                                 );
+                              }
                               case 'assignee':
                                 return (
                                   <span className="truncate text-gray-600" title={assigneeLabel || undefined}>
                                     {assigneeLabel}
                                   </span>
                                 );
-                              case 'status':
+                              case 'status': {
+                                const canEditStatus =
+                                  canEditStatusForProject(issue.projectId) && !isParent;
+                                if (canEditStatus) {
+                                  return (
+                                    <IssueStatusSelect
+                                      statusId={issue.statusId}
+                                      statusName={issue.status?.name}
+                                      isClosed={issue.status?.isClosed}
+                                      statuses={statuses}
+                                      workflow={workflowByProject[issue.projectId]}
+                                      disabled={updatingIssueFieldIds.has(issue.id)}
+                                      size="sm"
+                                      aria-label={`チケット #${issue.id} のステータス`}
+                                      onChange={(nextStatusId) => {
+                                        void handleStatusChange(issue, nextStatusId);
+                                      }}
+                                    />
+                                  );
+                                }
                                 return issue.status?.name ? (
                                   <span
                                     className={`px-1 rounded text-[10px] font-medium truncate ${
                                       issue.status.isClosed ? 'bg-gray-100 text-gray-600' : 'bg-green-100 text-green-700'
                                     }`}
-                                    title={issue.status.name}
+                                    title={isParent ? '子チケットから算出' : issue.status.name}
                                   >
                                     {issue.status.name}
                                   </span>
                                 ) : null;
+                              }
                               case 'dueDate':
                                 return (
                                   <span

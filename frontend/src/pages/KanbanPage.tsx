@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useParams, useOutletContext } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import api from '../api/client';
-import { Issue, IssueStatus, IssueMetaWorkflow, PermissionMap } from '../types';
+import { Issue, IssuePriority, IssueStatus, IssueMetaWorkflow, PermissionMap } from '../types';
 import Modal from '../components/Modal';
 import { IssueFormModal } from '../components/IssueForm';
 import KanbanBoard from '../components/KanbanBoard';
@@ -13,6 +13,7 @@ import IssueFormulaSearchPanel from '../components/IssueFormulaSearchPanel';
 import IssueListSortModal from '../components/IssueListSortModal';
 import { isLeafIssue } from '../utils/issueTree';
 import { isStatusAssignable, isStatusTransitionAllowed } from '../utils/issueWorkflow';
+import { prepareIssueStatusPut } from '../utils/issueStatusUpdate';
 import { buildIssueListQueryParams } from '../utils/issueListQueryParams';
 import {
   DEFAULT_ISSUE_LIST_SORT,
@@ -29,11 +30,18 @@ export default function KanbanPage() {
   const { projectId } = useParams<{ projectId: string }>();
   const outlet = useOutletContext<ProjectOutletContext | null>();
   const projectPermissions: PermissionMap = outlet?.myPermissions ?? {};
-  const { canInput } = usePermissions(projectPermissions);
+  const { canInput, canInputField } = usePermissions(projectPermissions);
   const canEditIssues = canInput('projects.issues');
+  const canEditStatus =
+    canEditIssues && canInputField('projects.issues.fields.status');
+  const canEditPriority =
+    canEditIssues && canInputField('projects.issues.fields.priority');
+  const canUpdateEndDate = canInputField('projects.issues.fields.endDateTime');
   const [issues, setIssues] = useState<Issue[]>([]);
   const [statuses, setStatuses] = useState<IssueStatus[]>([]);
+  const [priorities, setPriorities] = useState<IssuePriority[]>([]);
   const [workflow, setWorkflow] = useState<IssueMetaWorkflow | undefined>();
+  const [systemEndTime, setSystemEndTime] = useState('18:00');
   const [issueFormula, setIssueFormula] = useState('');
   const [issueSort, setIssueSort] = useState<IssueListSort[]>(() => [...DEFAULT_ISSUE_LIST_SORT]);
   const [showIssueSortModal, setShowIssueSortModal] = useState(false);
@@ -67,6 +75,7 @@ export default function KanbanPage() {
 
       setIssues(issuesRes.data);
       setStatuses(metaRes.data.statuses);
+      setPriorities(metaRes.data.priorities ?? []);
       setWorkflow(metaRes.data.workflow);
     } catch (e) {
       console.error('Failed to fetch kanban data:', e);
@@ -84,6 +93,12 @@ export default function KanbanPage() {
     fetchData();
   }, [fetchData]);
 
+  useEffect(() => {
+    api.get('/settings/calendar').then((res) => {
+      if (res.data?.endTime) setSystemEndTime(res.data.endTime);
+    }).catch(() => {});
+  }, []);
+
   const leafIssues = useMemo(() => {
     return filterIssuesByFormulaClient(issues, issueFormula).filter((issue) =>
       isLeafIssue(issue, issues),
@@ -91,18 +106,72 @@ export default function KanbanPage() {
   }, [issues, issueFormula]);
 
   const handleDrop = async (issueId: number, targetStatusId: number) => {
-    if (!canEditIssues) return;
+    if (!canEditStatus) return;
     const issueToUpdate = issues.find(i => i.id === issueId);
     if (!issueToUpdate || issueToUpdate.statusId === targetStatusId) return;
     if (!isStatusTransitionAllowed(workflow, issueToUpdate.statusId, targetStatusId)) return;
 
-    setIssues(prev => prev.map(i => i.id === issueId ? { ...i, statusId: targetStatusId } : i));
+    const nextStatus = statuses.find((s) => s.id === targetStatusId);
+    const currentIsClosed =
+      issueToUpdate.status?.isClosed
+      ?? statuses.find((s) => s.id === issueToUpdate.statusId)?.isClosed
+      ?? false;
+    const body = prepareIssueStatusPut({
+      currentStatusId: issueToUpdate.statusId,
+      nextStatusId: targetStatusId,
+      currentIsClosed,
+      nextStatus,
+      canUpdateEndDate,
+      existingEndDate: issueToUpdate.endDate,
+      systemEndTime,
+    });
+    if (!body) return;
+
+    setIssues((prev) =>
+      prev.map((i) =>
+        i.id === issueId
+          ? {
+              ...i,
+              statusId: body.statusId,
+              status: nextStatus ?? i.status,
+              ...(body.endDate ? { endDate: body.endDate } : {}),
+            }
+          : i,
+      ),
+    );
 
     try {
-      await api.put(`/issues/${issueId}`, { statusId: targetStatusId });
+      await api.put(`/issues/${issueId}`, body);
     } catch (err: any) {
       alert(err.response?.data?.error || 'ステータスの更新に失敗しました');
       fetchData();
+    }
+  };
+
+  const handlePriorityChange = async (issueId: number, nextPriorityId: number) => {
+    if (!canEditPriority) return;
+    const issueToUpdate = issues.find((i) => i.id === issueId);
+    if (!issueToUpdate || issueToUpdate.priorityId === nextPriorityId) return;
+    const nextPriority = priorities.find((p) => p.id === nextPriorityId);
+    const previous = { priorityId: issueToUpdate.priorityId, priority: issueToUpdate.priority };
+    setIssues((prev) =>
+      prev.map((i) =>
+        i.id === issueId
+          ? {
+              ...i,
+              priorityId: nextPriorityId,
+              priority: nextPriority ?? i.priority,
+            }
+          : i,
+      ),
+    );
+    try {
+      await api.put(`/issues/${issueId}`, { priorityId: nextPriorityId });
+    } catch (err: any) {
+      setIssues((prev) =>
+        prev.map((i) => (i.id === issueId ? { ...i, ...previous } : i)),
+      );
+      alert(err.response?.data?.error || '優先度の更新に失敗しました');
     }
   };
 
@@ -182,10 +251,13 @@ export default function KanbanPage() {
         onDrop={handleDrop}
         onNewIssue={canEditIssues ? openNewIssueForColumn : undefined}
         onIssueClick={handleIssueClick}
-        canDrag={canEditIssues}
+        canDrag={canEditStatus}
         canDropToStatus={canDropToStatus}
         canCreateInStatus={canCreateInStatus}
         issueSort={issueSort}
+        priorities={priorities}
+        canEditPriority={canEditPriority}
+        onPriorityChange={handlePriorityChange}
       />
 
       <IssueFormModal

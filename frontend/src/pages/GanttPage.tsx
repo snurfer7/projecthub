@@ -75,7 +75,7 @@ export default function GanttPage() {
 
   useEffect(() => { loadIssues(); }, [loadIssues]);
 
-  const handleUpdateIssue = useCallback(async (id: number, data: { startDate?: string; endDate?: string; dueDate?: string }) => {
+  const handleUpdateIssue = useCallback(async (id: number, data: { startDate?: string; endDate?: string; dueDate?: string; statusId?: number; priorityId?: number }) => {
     await api.put(`/issues/${id}`, data);
     loadIssues();
   }, [loadIssues]);

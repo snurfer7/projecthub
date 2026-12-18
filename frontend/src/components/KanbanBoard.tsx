@@ -1,10 +1,11 @@
 import React, { useState, useRef, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { Users, Plus } from 'lucide-react';
-import { Issue, IssueStatus } from '../types';
+import { Issue, IssuePriority, IssueStatus } from '../types';
 import { buildIssueByIdMap, getAncestorChain, isLeafIssue } from '../utils/issueTree';
 import { formatIssueAssignees } from '../utils/issueAssignees';
 import { sortSiblingIssues, type IssueListSort } from '../utils/issueSort';
+import IssuePrioritySelect, { priorityBadgeClass } from './IssuePrioritySelect';
 
 interface KanbanBoardProps {
     statuses: IssueStatus[];
@@ -24,15 +25,10 @@ interface KanbanBoardProps {
     canCreateInStatus?: (statusId: number) => boolean;
     /** 列内のチケット並び替え */
     issueSort?: IssueListSort[];
+    priorities?: IssuePriority[];
+    canEditPriority?: boolean;
+    onPriorityChange?: (issueId: number, priorityId: number) => void;
 }
-
-const PRIORITY_COLORS: Record<string, string> = {
-    '今すぐ': 'bg-red-100 text-red-700 border-red-200',
-    '急いで': 'bg-red-100 text-red-700 border-red-200',
-    '高め': 'bg-orange-100 text-orange-700 border-orange-200',
-    '通常': 'bg-blue-100 text-blue-700 border-blue-200',
-    '低い': 'bg-gray-100 text-gray-700 border-gray-200',
-};
 
 const TRACKER_COLORS: Record<string, string> = {
     'バグ': 'bg-red-500',
@@ -45,10 +41,6 @@ const TRACKER_COLORS: Record<string, string> = {
 
 function getTrackerColor(name: string) {
     return TRACKER_COLORS[name] || 'bg-slate-400';
-}
-
-function getPriorityClass(name: string) {
-    return PRIORITY_COLORS[name] || 'bg-gray-100 text-gray-600 border-gray-200';
 }
 
 function AncestorTree({
@@ -113,7 +105,10 @@ const IssueCard = React.forwardRef<HTMLDivElement, {
     onMouseEnter: () => void,
     onMouseLeave: () => void,
     onIssueClick?: (issueId: number) => void;
-}>(({ issue, ancestors, showProjectName, isDragging, canDrag, onDragStart, onDragEnd, onMouseEnter, onMouseLeave, onIssueClick }, ref) => {
+    priorities?: IssuePriority[];
+    canEditPriority?: boolean;
+    onPriorityChange?: (issueId: number, priorityId: number) => void;
+}>(({ issue, ancestors, showProjectName, isDragging, canDrag, onDragStart, onDragEnd, onMouseEnter, onMouseLeave, onIssueClick, priorities, canEditPriority, onPriorityChange }, ref) => {
     const assigneeName = formatIssueAssignees(issue) || null;
 
     return (
@@ -166,11 +161,20 @@ const IssueCard = React.forwardRef<HTMLDivElement, {
             )}
 
             <div className="flex items-center justify-between mt-auto">
-                {issue.priority && (
-                    <span className={`text-[10px] px-1.5 py-0.5 rounded border uppercase font-bold tracking-wider ${getPriorityClass(issue.priority.name)}`}>
+                {issue.priority && canEditPriority && priorities && priorities.length > 0 && onPriorityChange ? (
+                    <IssuePrioritySelect
+                        priorityId={issue.priorityId}
+                        priorityName={issue.priority.name}
+                        priorities={priorities}
+                        variant="badge"
+                        aria-label={`チケット #${issue.id} の優先度`}
+                        onChange={(nextPriorityId) => onPriorityChange(issue.id, nextPriorityId)}
+                    />
+                ) : issue.priority ? (
+                    <span className={`text-[10px] px-1.5 py-0.5 rounded border uppercase font-bold tracking-wider ${priorityBadgeClass(issue.priority.name)}`}>
                         {issue.priority.name}
                     </span>
-                )}
+                ) : null}
                 {assigneeName && (
                     <span className="text-xs text-slate-500 font-medium flex items-center gap-1.5 ml-auto max-w-[60%] truncate" title={assigneeName}>
                         {issue.assignedToGroup && <Users className="w-3 h-3 text-indigo-400 flex-shrink-0" />}
@@ -202,6 +206,9 @@ export default function KanbanBoard({
     onIssueClick,
     showProjectName,
     canDrag = true,
+    priorities,
+    canEditPriority = false,
+    onPriorityChange,
     canDropToStatus,
     canCreateInStatus,
     issueSort,
@@ -326,6 +333,9 @@ export default function KanbanBoard({
                                         onMouseLeave={() => setHoveredIssueId(null)}
                                         isDragging={draggingIssueId === issue.id}
                                         onIssueClick={onIssueClick}
+                                        priorities={priorities}
+                                        canEditPriority={canEditPriority}
+                                        onPriorityChange={onPriorityChange}
                                         ref={(el) => {
                                             if (el) cardRefs.current.set(issue.id, el);
                                             else cardRefs.current.delete(issue.id);

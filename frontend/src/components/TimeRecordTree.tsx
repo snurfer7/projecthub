@@ -3,13 +3,14 @@ import { ChevronDown, ChevronRight, Briefcase, Plus, Pencil, Trash2 } from 'luci
 import api from '../api/client';
 import { Project, Issue, IssueStatus, IssueMetaWorkflow, TimeEntry, PermissionMap } from '../types';
 import DateInput from './DateInput';
+import IssueDoneRatioSelect from './IssueDoneRatioSelect';
+import IssueStatusSelect from './IssueStatusSelect';
 import { projectMapCanInput } from '../utils/projectPermissionsCache';
 import { orderIssuesHierarchically, type IssueListSort } from '../utils/issueSort';
 import { sortSiblingProjects, type ProjectListSort } from '../utils/projectTree';
-import { getSelectableStatuses } from '../utils/issueWorkflow';
+import { prepareIssueStatusPut } from '../utils/issueStatusUpdate';
 
 const ACTIVITY_OPTIONS = ['開発', '設計', 'レビュー', 'テスト', 'ドキュメント', 'その他'];
-const DONE_RATIO_OPTIONS = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 
 /** ガントと同程度の行高（コンテンツ 24px + 区切り線 1px） */
 const TIME_ROW_CONTENT_HEIGHT = 24;
@@ -18,9 +19,6 @@ const TIME_ROW_HEIGHT = TIME_ROW_CONTENT_HEIGHT + 1;
 const TIME_INDENT_STEP = 16;
 /** ∨マークとプロジェクト名／チケット名の間隔（全角スペース相当） */
 const CHEVRON_LABEL_GAP = '1em';
-
-const selectClassName =
-  'w-full max-w-[8.5rem] border border-gray-300 rounded px-1 py-0.5 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-sky-500 disabled:bg-gray-50 disabled:text-gray-500 disabled:cursor-not-allowed';
 
 /** ガントと同様: ルート塊末尾は濃い実線、それ以外（プロジェクト↔チケット・チケット間・時間記録行同士）は通常の実線 */
 type RowBorderKind = 'root' | 'normal';
@@ -55,31 +53,6 @@ function ticketIndentPx(projectDepth: number, issueDepth: number): number {
 
 function entryIndentPx(projectDepth: number, issueDepth: number): number {
   return ticketIndentPx(projectDepth, issueDepth) + TIME_INDENT_STEP;
-}
-
-function pad2(n: number): string {
-  return String(n).padStart(2, '0');
-}
-
-function localTimeHm(d: Date): string {
-  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-}
-
-/** 当日の終了日時（ISO）。時刻は既存終了時刻、なければシステム終了時刻。 */
-function todayEndDateIso(existingEndDate: string | undefined, systemEndTime: string): string {
-  let time = systemEndTime && /^\d{1,2}:\d{2}/.test(systemEndTime)
-    ? systemEndTime.slice(0, 5)
-    : '18:00';
-  if (existingEndDate) {
-    const prev = new Date(existingEndDate);
-    if (!Number.isNaN(prev.getTime())) {
-      time = localTimeHm(prev);
-    }
-  }
-  const [h, m] = time.split(':').map(Number);
-  const local = new Date();
-  local.setHours(h, m, 0, 0);
-  return local.toISOString();
 }
 
 interface TimeRecordTreeProps {
@@ -185,32 +158,29 @@ export default function TimeRecordTree({
   };
 
   const handleStatusChange = async (issue: Issue, nextStatusId: number) => {
-    if (issue.statusId === nextStatusId) return;
     const status = statuses.find((s) => s.id === nextStatusId);
-    const previousClosed = issue.status?.isClosed ?? statuses.find((s) => s.id === issue.statusId)?.isClosed ?? false;
-    const closing = Boolean(status?.isClosed) && !previousClosed;
-    const canUpdateEndDate = canEditIssueField(issue.projectId, 'projects.issues.fields.endDateTime');
-    if (closing) {
-      const message = canUpdateEndDate
-        ? 'ステータスを終了に変更します。終了日時を本日に更新します。よろしいですか？'
-        : 'ステータスを終了に変更します。よろしいですか？';
-      if (!window.confirm(message)) return;
-    }
-    const nextEndDate = closing && canUpdateEndDate
-      ? todayEndDateIso(issue.endDate, systemEndTime)
-      : undefined;
+    const previousClosed =
+      issue.status?.isClosed ?? statuses.find((s) => s.id === issue.statusId)?.isClosed ?? false;
+    const body = prepareIssueStatusPut({
+      currentStatusId: issue.statusId,
+      nextStatusId,
+      currentIsClosed: previousClosed,
+      nextStatus: status,
+      canUpdateEndDate: canEditIssueField(issue.projectId, 'projects.issues.fields.endDateTime'),
+      existingEndDate: issue.endDate,
+      systemEndTime,
+    });
+    if (!body) return;
+
     const previous = { statusId: issue.statusId, status: issue.status, endDate: issue.endDate };
     patchIssue(issue.id, {
-      statusId: nextStatusId,
+      statusId: body.statusId,
       status: status ?? issue.status,
-      ...(nextEndDate ? { endDate: nextEndDate } : {}),
+      ...(body.endDate ? { endDate: body.endDate } : {}),
     });
     markUpdating(issue.id, true);
     try {
-      await api.put(`/issues/${issue.id}`, {
-        statusId: nextStatusId,
-        ...(nextEndDate ? { endDate: nextEndDate } : {}),
-      });
+      await api.put(`/issues/${issue.id}`, body);
     } catch (e: any) {
       patchIssue(issue.id, previous);
       alert(e.response?.data?.error || 'ステータスの更新に失敗しました');
@@ -452,32 +422,39 @@ export default function TimeRecordTree({
   const renderIssueStatusCell = (issue: Issue, projectId: number, statusLocked: boolean) => {
     const canEdit = canEditIssueField(projectId, 'projects.issues.fields.status') && !statusLocked;
     const statusLabel = issue.status?.name ?? statuses.find((s) => s.id === issue.statusId)?.name ?? '—';
+    const isClosed =
+      issue.status?.isClosed ?? statuses.find((s) => s.id === issue.statusId)?.isClosed ?? false;
     if (!canEdit) {
       return (
-        <td className="px-2 align-middle text-gray-600 whitespace-nowrap" title={statusLocked ? '子チケットから算出' : undefined}>
-          {statusLabel}
+        <td
+          className="px-2 align-middle text-gray-600 whitespace-nowrap"
+          title={statusLocked ? '子チケットから算出' : undefined}
+        >
+          <span
+            className={`px-2 py-0.5 rounded text-xs font-medium ${
+              isClosed ? 'bg-gray-100 text-gray-600' : 'bg-green-100 text-green-700'
+            }`}
+          >
+            {statusLabel}
+          </span>
         </td>
       );
     }
-    const options = getSelectableStatuses(statuses, workflowByProject[projectId], {
-      mode: 'edit',
-      currentStatusId: issue.statusId,
-    });
     return (
       <td className="px-1 align-middle">
-        <select
-          value={issue.statusId}
+        <IssueStatusSelect
+          statusId={issue.statusId}
+          statusName={statusLabel}
+          isClosed={isClosed}
+          statuses={statuses}
+          workflow={workflowByProject[projectId]}
           disabled={updatingIssueIds.has(issue.id)}
-          onChange={(e) => handleStatusChange(issue, Number(e.target.value))}
-          className={selectClassName}
+          size="sm"
           aria-label={`チケット #${issue.id} のステータス`}
-        >
-          {options.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </select>
+          onChange={(nextStatusId) => {
+            void handleStatusChange(issue, nextStatusId);
+          }}
+        />
       </td>
     );
   };
@@ -486,29 +463,22 @@ export default function TimeRecordTree({
     const canEdit = canEditIssueField(projectId, 'projects.issues.fields.doneRatio');
     if (!canEdit) {
       return (
-        <td className="px-2 align-middle text-gray-600 whitespace-nowrap">
+        <td className="px-2 align-middle text-gray-600 whitespace-nowrap tabular-nums">
           {issue.doneRatio}%
         </td>
       );
     }
-    const ratioOptions = DONE_RATIO_OPTIONS.includes(issue.doneRatio)
-      ? DONE_RATIO_OPTIONS
-      : [...DONE_RATIO_OPTIONS, issue.doneRatio].sort((a, b) => a - b);
     return (
       <td className="px-1 align-middle">
-        <select
-          value={issue.doneRatio}
+        <IssueDoneRatioSelect
+          doneRatio={issue.doneRatio}
           disabled={updatingIssueIds.has(issue.id)}
-          onChange={(e) => handleDoneRatioChange(issue, Number(e.target.value))}
-          className={selectClassName}
+          size="sm"
           aria-label={`チケット #${issue.id} の進捗率`}
-        >
-          {ratioOptions.map((v) => (
-            <option key={v} value={v}>
-              {v}%
-            </option>
-          ))}
-        </select>
+          onChange={(nextDoneRatio) => {
+            void handleDoneRatioChange(issue, nextDoneRatio);
+          }}
+        />
       </td>
     );
   };
