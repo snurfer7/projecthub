@@ -20,7 +20,7 @@ export default function TabSectionHeader({
   className = '',
 }: TabSectionHeaderProps) {
   return (
-    <div className={`flex items-center justify-between mb-6 ${className}`.trim()}>
+    <div className={`flex items-start justify-between mb-6 ${className}`.trim()}>
       <div>
         <div className="flex items-center gap-3">
           <h2 className="text-lg font-semibold text-slate-700">{title}</h2>
