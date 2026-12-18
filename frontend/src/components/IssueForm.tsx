@@ -217,11 +217,10 @@ export default function IssueForm({
     }, [isEdit, isCopyMode, initialStartDate, initialEndDate, initialDueDate]);
 
     useEffect(() => {
-        if (!isEdit) return;
         api.get('/projects')
             .then((res) => setProjects(res.data || []))
             .catch(() => setProjects([]));
-    }, [isEdit]);
+    }, []);
 
     useEffect(() => {
         api.get('/issues/meta/options', { params: { projectId: currentProjectId } }).then((res) => {
@@ -475,21 +474,20 @@ export default function IssueForm({
 
                 <div className="space-y-4">
                     <div className="grid grid-cols-2 gap-4">
-                        {isEdit && (
-                            <Combobox
-                                label="プロジェクト"
-                                options={projects.map((p) => ({
-                                    value: String(p.id),
-                                    label: p.company?.name ? `${p.company.name} / ${p.name}` : p.name,
-                                }))}
-                                value={currentProjectId}
-                                onChange={(val) => {
-                                    setCurrentProjectId(val);
-                                    setParentId('');
-                                }}
-                                disabled={fieldDisabled('projects.issues.fields.project')}
-                            />
-                        )}
+                        <Combobox
+                            label="プロジェクト"
+                            options={projects.map((p) => ({
+                                value: String(p.id),
+                                label: p.company?.name ? `${p.company.name} / ${p.name}` : p.name,
+                            }))}
+                            value={currentProjectId}
+                            onChange={(val) => {
+                                if (!isEdit) return;
+                                setCurrentProjectId(val);
+                                setParentId('');
+                            }}
+                            disabled={!isEdit || fieldDisabled('projects.issues.fields.project')}
+                        />
                         <Combobox
                             label="トラッカー"
                             options={meta.trackers.map((t) => ({ value: String(t.id), label: t.name }))}
