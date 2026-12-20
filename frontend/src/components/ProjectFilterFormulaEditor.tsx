@@ -362,8 +362,13 @@ export default function ProjectFilterFormulaEditor({
   const [dragOver, setDragOver] = useState(false);
   const [dropInsertOffset, setDropInsertOffset] = useState<number | null>(null);
   const [activeSpanIndex, setActiveSpanIndex] = useState<number | null>(null);
-  const [pickerMode, setPickerMode] = useState<'value' | 'op'>('value');
+  const [pickerMode, setPickerMode] = useState<'value' | 'op' | 'logicOp'>('value');
   const [pickerAnchor, setPickerAnchor] = useState<DOMRect | null>(null);
+  const [activeLogicOp, setActiveLogicOp] = useState<{
+    start: number;
+    end: number;
+    value: string;
+  } | null>(null);
   const [dateMode, setDateMode] = useState<'relative' | 'direct'>('relative');
   const surfaceRef = useRef<HTMLDivElement>(null);
   const dropInsertOffsetRef = useRef<number | null>(null);
@@ -381,18 +386,19 @@ export default function ProjectFilterFormulaEditor({
 
   const closePicker = useCallback(() => {
     setActiveSpanIndex(null);
+    setActiveLogicOp(null);
     setPickerAnchor(null);
     setPickerMode('value');
   }, []);
 
   useEffect(() => {
-    if (activeSpanIndex == null) return;
+    if (pickerAnchor == null) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') closePicker();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeSpanIndex, closePicker]);
+  }, [pickerAnchor, closePicker]);
 
   const insertField = useCallback(
     (field: FormulaFieldKey) => {
@@ -547,6 +553,7 @@ export default function ProjectFilterFormulaEditor({
     }
     setPickerMode('value');
     setActiveSpanIndex(index);
+    setActiveLogicOp(null);
     setPickerAnchor(el.getBoundingClientRect());
   };
 
@@ -555,6 +562,14 @@ export default function ProjectFilterFormulaEditor({
     if (!span || compareOpChoicesForField(span.field) == null) return;
     setPickerMode('op');
     setActiveSpanIndex(index);
+    setActiveLogicOp(null);
+    setPickerAnchor(el.getBoundingClientRect());
+  };
+
+  const openLogicOpPicker = (start: number, end: number, current: string, el: HTMLElement) => {
+    setPickerMode('logicOp');
+    setActiveSpanIndex(null);
+    setActiveLogicOp({ start, end, value: current });
     setPickerAnchor(el.getBoundingClientRect());
   };
 
@@ -686,11 +701,14 @@ export default function ProjectFilterFormulaEditor({
     }
   };
 
-  const cycleLogicOpAt = (start: number, end: number, current: string) => {
-    const upper = current.trim().toUpperCase();
-    if (upper !== 'AND' && upper !== 'OR') return;
-    const next = upper === 'AND' ? 'OR' : 'AND';
-    onChange(value.slice(0, start) + next + value.slice(end));
+  const applyLogicOp = (next: string) => {
+    if (!activeLogicOp) return;
+    if (next === activeLogicOp.value) {
+      closePicker();
+      return;
+    }
+    onChange(value.slice(0, activeLogicOp.start) + next + value.slice(activeLogicOp.end));
+    closePicker();
   };
 
   const applyDateDirect = (patch: { start?: string; end?: string }) => {
@@ -761,7 +779,7 @@ export default function ProjectFilterFormulaEditor({
   };
 
   const pickerWidth =
-    pickerMode === 'op'
+    pickerMode === 'op' || pickerMode === 'logicOp'
       ? 220
       : isDateFormulaField(activeSpan?.field ?? 'project.text')
         ? 560
@@ -836,20 +854,14 @@ export default function ProjectFilterFormulaEditor({
             {displayTokens.map((token) => {
               const nextOffset = token.end;
               if (token.type === 'op') {
-                const isLogicOp = /^(AND|OR)$/i.test(token.value.trim());
                 return (
                   <span key={`op-${token.start}`} className="inline-flex items-center">
                     <span
                       draggable
-                      title={
-                        isLogicOp
-                          ? 'クリックで AND/OR 切替。ドラッグで移動／枠外で削除'
-                          : 'ドラッグで移動／枠外で削除'
-                      }
+                      title="クリックで演算を選択。ドラッグで移動／枠外で削除"
                       onClick={(e) => {
-                        if (!isLogicOp) return;
                         e.stopPropagation();
-                        cycleLogicOpAt(token.start, token.end, token.value);
+                        openLogicOpPicker(token.start, token.end, token.value, e.currentTarget);
                       }}
                       onDragStart={(e) => {
                         formulaDropSucceeded = false;
@@ -864,11 +876,7 @@ export default function ProjectFilterFormulaEditor({
                         e.dataTransfer.effectAllowed = 'move';
                       }}
                       onDragEnd={handleTokenDragEnd}
-                      className={`inline-flex select-none items-center rounded-md border border-slate-300 bg-slate-50 px-1.5 py-0.5 text-xs font-medium text-slate-700 ${
-                        isLogicOp
-                          ? 'cursor-pointer hover:bg-slate-100'
-                          : 'cursor-grab active:cursor-grabbing'
-                      }`}
+                      className="inline-flex cursor-pointer select-none items-center rounded-md border border-slate-300 bg-slate-50 px-1.5 py-0.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
                     >
                       {token.value}
                     </span>
@@ -982,11 +990,11 @@ export default function ProjectFilterFormulaEditor({
 
       {!parseResult.ok && <p className="text-xs text-rose-600">{parseResult.error}</p>}
       <p className="text-[11px] text-slate-400">
-        演算子をクリックすると一致方法を選べます（数式上は記号で表示）。AND/OR
-        もクリックで切替できます。項目・演算子は DnD で並べ替えでき、枠の外にドロップすると削除されます。
+        演算子をクリックすると一致方法を選べます（数式上は記号で表示）。AND / OR / NOT /
+        括弧もクリックで演算の選択肢から変更できます。項目・演算子は DnD で並べ替えでき、枠の外にドロップすると削除されます。
       </p>
 
-      {activeSpan && pickerAnchor && (
+      {pickerAnchor && (activeSpan || pickerMode === 'logicOp') && (
         <Portal>
           <div
             className="fixed inset-0 z-[70]"
@@ -999,7 +1007,39 @@ export default function ProjectFilterFormulaEditor({
             className="rounded-md border border-gray-200 bg-white p-3 shadow-lg"
             onMouseDown={(e) => e.stopPropagation()}
           >
-            {pickerMode === 'op' ? (
+            {pickerMode === 'logicOp' && activeLogicOp ? (
+              <>
+                <div className="mb-2 text-xs font-medium text-slate-600">演算</div>
+                <div className="flex flex-col gap-0.5">
+                  {OPERATOR_CHIPS.map((choice) => {
+                    const selected = activeLogicOp?.value === choice.insert;
+                    return (
+                      <button
+                        key={choice.label}
+                        type="button"
+                        onClick={() => applyLogicOp(choice.insert)}
+                        className={`w-full rounded-md px-3 py-1.5 text-left text-sm transition-colors ${
+                          selected
+                            ? 'bg-sky-600 text-white'
+                            : 'text-slate-700 hover:bg-sky-50'
+                        }`}
+                      >
+                        <span className="font-medium">{choice.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="mt-2 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={closePicker}
+                    className="text-xs text-sky-700 hover:underline"
+                  >
+                    閉じる
+                  </button>
+                </div>
+              </>
+            ) : pickerMode === 'op' && activeSpan ? (
               <>
                 <div className="mb-2 text-xs font-medium text-slate-600">
                   [{fieldDisplayLabel(activeSpan.field)}] の演算子
@@ -1036,7 +1076,7 @@ export default function ProjectFilterFormulaEditor({
                   </button>
                 </div>
               </>
-            ) : (
+            ) : activeSpan ? (
               <>
             <div className="mb-2 text-xs font-medium text-slate-600">
               [{fieldDisplayLabel(activeSpan.field)}] の値
@@ -1158,7 +1198,7 @@ export default function ProjectFilterFormulaEditor({
               </button>
             </div>
               </>
-            )}
+            ) : null}
           </div>
         </Portal>
       )}
