@@ -256,6 +256,33 @@ export default function TimeRecordTree({
     return { displayRows: rows, treeIssuesByRowKey: issuesByRow, projectById: byId };
   }, [projects, localIssues, timeEntries, effectiveDisplaySort, collapsedProjects]);
 
+  const headingHoursByKey = useMemo(() => {
+    const map = new Map<string, number>();
+    for (let h = 0; h < displayRows.length; h++) {
+      const heading = displayRows[h];
+      if (heading.type !== 'heading') continue;
+      const seen = new Set<number>();
+      let sum = 0;
+      for (let i = h + 1; i < displayRows.length; i++) {
+        const row = displayRows[i];
+        if (row.type === 'heading') {
+          if (row.depth <= heading.depth) break;
+          continue;
+        }
+        const treeIssues = treeIssuesByRowKey.get(row.rowKey) ?? [];
+        for (const { entries } of treeIssues) {
+          for (const entry of entries) {
+            if (seen.has(entry.id)) continue;
+            seen.add(entry.id);
+            sum += entry.hours;
+          }
+        }
+      }
+      map.set(heading.rowKey, sum);
+    }
+    return map;
+  }, [displayRows, treeIssuesByRowKey]);
+
   const toggleProject = (rowKey: string) => {
     setCollapsedProjects((prev) => {
       const next = new Set(prev);
@@ -803,15 +830,24 @@ export default function TimeRecordTree({
           metaOffset.i += 1;
           return border;
         };
+        const headingHours = headingHoursByKey.get(item.rowKey) ?? 0;
         rows.push(
           <tr key={item.rowKey} className="bg-amber-50 text-xs" style={rowStyle(takeBorder())}>
             <td
               className="px-2 align-middle font-semibold text-amber-900"
               style={{ paddingLeft: projectIndentPx(item.depth) }}
-              colSpan={9}
             >
               {item.label}
             </td>
+            {emptyIssueFieldCells}
+            <td></td>
+            <td></td>
+            <td></td>
+            <td className="px-2 align-middle font-semibold text-amber-900 whitespace-nowrap">
+              {`${headingHours.toFixed(1)}h`}
+            </td>
+            <td></td>
+            <td></td>
           </tr>,
         );
         continue;
