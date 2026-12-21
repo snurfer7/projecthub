@@ -18,6 +18,11 @@ import GanttChart from '../components/GanttChart';
 import ProjectListFilterPanel from '../components/ProjectListFilterPanel';
 import ProjectListSortModal from '../components/ProjectListSortModal';
 import IssueListSortModal from '../components/IssueListSortModal';
+import DisplaySortModal from '../components/DisplaySortModal';
+import {
+  displaySortFromLegacy,
+  parseDisplaySortArray,
+} from '../utils/displaySort';
 import KanbanBoard from '../components/KanbanBoard';
 import IssueDetail from '../components/IssueDetail';
 import { IssueFormModal } from '../components/IssueForm';
@@ -57,7 +62,10 @@ import {
   type IssueListSortDirection,
   type IssueListSortKey,
 } from '../utils/issueSort';
-import type { ProjectListViewMode } from '../utils/projectListStorage';
+import {
+  readPersistedProjectList,
+  type ProjectListViewMode,
+} from '../utils/projectListStorage';
 import ProjectCreateForm, {
   emptyProjectCreateFormValues,
   projectCreatePayload,
@@ -100,6 +108,8 @@ export default function ProjectListPage() {
     setListSort,
     issueSort,
     setIssueSort,
+    displaySort,
+    setDisplaySort,
   } = useProjectListFilters(initialViewMode);
 
   useEffect(() => {
@@ -119,10 +129,11 @@ export default function ProjectListPage() {
   const [ganttProjects, setGanttProjects] = useState<Project[]>([]);
   const [systemSettings, setSystemSettings] = useState<any>(null);
   const [ganttDate, setGanttDate] = useState<DateRangeSpecifyValue>(() => defaultGanttDisplayDate());
-  const [ganttCollapsedProjects, setGanttCollapsedProjects] = useState<Set<number>>(new Set());
+  const [ganttCollapsedProjects, setGanttCollapsedProjects] = useState<Set<string>>(new Set());
   const [listCollapsedIds, setListCollapsedIds] = useState<Set<number>>(() => new Set());
   const [showSortModal, setShowSortModal] = useState(false);
   const [showIssueSortModal, setShowIssueSortModal] = useState(false);
+  const [showDisplaySortModal, setShowDisplaySortModal] = useState(false);
 
   const [kanbanIssues, setKanbanIssues] = useState<Issue[]>([]);
   const [kanbanStatuses, setKanbanStatuses] = useState<IssueStatus[]>([]);
@@ -328,6 +339,17 @@ export default function ProjectListPage() {
         }
         if (parsed.length > 0) setIssueSort(parsed);
       }
+      const parsedDisplay = parseDisplaySortArray(f.displaySort);
+      if (parsedDisplay) {
+        setDisplaySort(parsedDisplay);
+      } else if (Array.isArray(f.listSort) || Array.isArray(f.issueSort)) {
+        setDisplaySort(
+          displaySortFromLegacy(
+            Array.isArray(f.listSort) ? (f.listSort as typeof listSort) : listSort,
+            Array.isArray(f.issueSort) ? (f.issueSort as typeof issueSort) : issueSort,
+          ),
+        );
+      }
       setActiveSavedSearchId(search.id);
     },
     [
@@ -337,6 +359,9 @@ export default function ProjectListPage() {
       setShowEmptyProjects,
       setListSort,
       setIssueSort,
+      setDisplaySort,
+      listSort,
+      issueSort,
     ],
   );
 
@@ -400,12 +425,39 @@ export default function ProjectListPage() {
   // ※ デフォルト適用前に空条件で API を叩くと、終了チケット等が一瞬／残留表示されるため
   //   filterBootstrapReady が true になるまでガント／カンバン／時間の取得を行わない
   const prevViewModeForSavedRef = useRef<ProjectListViewMode | null>(null);
+  const restoredSessionOnMountRef = useRef(false);
+  const initialPersistedViewRef = useRef<ProjectListViewMode | null | undefined>(undefined);
+  if (initialPersistedViewRef.current === undefined) {
+    initialPersistedViewRef.current = readPersistedProjectList()?.viewMode ?? null;
+  }
   useEffect(() => {
     if (prevViewModeForSavedRef.current === viewMode) return;
+    const isInitialMount = prevViewModeForSavedRef.current === null;
     prevViewModeForSavedRef.current = viewMode;
     const bootstrapGen = ++filterBootstrapGenRef.current;
     filterBootstrapGateRef.current = false;
     setFilterBootstrapReady(false);
+
+    const persistedView = initialPersistedViewRef.current;
+    const shouldRestoreSession =
+      isInitialMount &&
+      persistedView != null &&
+      (initialViewMode == null || initialViewMode === persistedView);
+
+    // 詳細画面から戻った初回マウントでは sessionStorage の条件を維持する。
+    // 表示モード切替時のみリセットしてデフォルト保存済み検索を適用する。
+    if (shouldRestoreSession) {
+      restoredSessionOnMountRef.current = true;
+      void (async () => {
+        await reloadSavedSearches();
+        if (bootstrapGen !== filterBootstrapGenRef.current) return;
+        filterBootstrapGateRef.current = true;
+        setFilterBootstrapReady(true);
+      })();
+      return;
+    }
+
+    restoredSessionOnMountRef.current = false;
     // 切替中に飛んでいた取得の応答を破棄し、直前ビューのチケット表示を残さない
     ganttLoadGenRef.current += 1;
     kanbanLoadGenRef.current += 1;
@@ -428,7 +480,14 @@ export default function ProjectListPage() {
       filterBootstrapGateRef.current = true;
       setFilterBootstrapReady(true);
     })();
-  }, [viewMode, resetProjectFilter, resetIssueFilter, applyDefaultSavedSearch]);
+  }, [
+    viewMode,
+    resetProjectFilter,
+    resetIssueFilter,
+    applyDefaultSavedSearch,
+    reloadSavedSearches,
+    initialViewMode,
+  ]);
 
   // 時間タブの初期値を適用（保存済みデフォルト検索がない場合のみ）
   useEffect(() => {
@@ -441,7 +500,11 @@ export default function ProjectListPage() {
     }
     const enteredTime = prevViewModeRef.current !== 'time';
     const userBecameAvailable = timeDefaultsUserIdRef.current !== user.id;
-    if ((enteredTime || userBecameAvailable) && activeSavedSearchId == null) {
+    if (
+      (enteredTime || userBecameAvailable) &&
+      activeSavedSearchId == null &&
+      !restoredSessionOnMountRef.current
+    ) {
       applyTimeViewDefaults();
     }
     prevViewModeRef.current = viewMode;
@@ -914,8 +977,10 @@ export default function ProjectListPage() {
         onNewProjectClick={openCreateProjectModal}
         onSortClick={() => setShowSortModal(true)}
         onIssueSortClick={() => setShowIssueSortModal(true)}
+        onDisplaySortClick={() => setShowDisplaySortModal(true)}
         listSort={listSort}
         issueSort={issueSort}
+        displaySort={displaySort}
         activeSavedSearchId={activeSavedSearchId}
         onLoadSavedSearch={applyFilter}
         savedSearches={savedSearches}
@@ -1014,6 +1079,7 @@ export default function ProjectListPage() {
           showEmptyProjects={showEmptyProjects}
           projectSort={listSort}
           issueSort={issueSort}
+          displaySort={displaySort}
           systemSettings={systemSettings}
           onUpdateIssue={handleUpdateIssue}
           onIssueCreated={loadGanttData}
@@ -1071,6 +1137,7 @@ export default function ProjectListPage() {
           onTimeEntriesChange={setTimeEntries}
           projectSort={listSort}
           issueSort={issueSort}
+          displaySort={displaySort}
         />
       )}
 
@@ -1090,6 +1157,16 @@ export default function ProjectListPage() {
         value={issueSort}
         onApply={(sort) => {
           setIssueSort(sort);
+          setActiveSavedSearchId(null);
+        }}
+      />
+
+      <DisplaySortModal
+        isOpen={showDisplaySortModal}
+        onClose={() => setShowDisplaySortModal(false)}
+        value={displaySort}
+        onApply={(sort) => {
+          setDisplaySort(sort);
           setActiveSavedSearchId(null);
         }}
       />

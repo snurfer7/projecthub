@@ -6,8 +6,14 @@ import DateInput from './DateInput';
 import IssueDoneRatioSelect from './IssueDoneRatioSelect';
 import IssueStatusSelect from './IssueStatusSelect';
 import { projectMapCanInput } from '../utils/projectPermissionsCache';
-import { orderIssuesHierarchically, type IssueListSort } from '../utils/issueSort';
-import { sortSiblingProjects, type ProjectListSort } from '../utils/projectTree';
+import { type IssueListSort } from '../utils/issueSort';
+import { type ProjectListSort } from '../utils/projectTree';
+import { displaySortFromLegacy, type DisplaySort } from '../utils/displaySort';
+import {
+  buildGanttTimeDisplayRows,
+  type GanttTimeDisplayRow,
+  type GanttTimeProjectRow,
+} from '../utils/ganttTimeRows';
 import { prepareIssueStatusPut } from '../utils/issueStatusUpdate';
 
 const ACTIVITY_OPTIONS = ['開発', '設計', 'レビュー', 'テスト', 'ドキュメント', 'その他'];
@@ -68,6 +74,8 @@ interface TimeRecordTreeProps {
   projectSort?: ProjectListSort[];
   /** プロジェクト配下のチケット並び替え */
   issueSort?: IssueListSort[];
+  /** プロジェクト＋チケット統合並び替え */
+  displaySort?: DisplaySort[];
 }
 
 interface TreeIssue {
@@ -79,17 +87,10 @@ interface TreeIssue {
   entries: TimeEntry[];
 }
 
-interface ProjectNode {
-  project: Project;
-  depth: number;
-  treeIssues: TreeIssue[];
-  children: ProjectNode[];
-}
-
 /** 区切り判定用の平坦行メタ（描画前に境界を決める） */
 interface FlatRowMeta {
-  /** 所属ルートプロジェクトの depth===0 ノード id */
-  rootProjectId: number;
+  /** 所属ルート塊のキー */
+  rootKey: string;
 }
 
 export default function TimeRecordTree({
@@ -103,8 +104,9 @@ export default function TimeRecordTree({
   onTimeEntriesChange,
   projectSort,
   issueSort,
+  displaySort,
 }: TimeRecordTreeProps) {
-  const [collapsedProjects, setCollapsedProjects] = useState<Set<number>>(new Set());
+  const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(new Set());
   const [collapsedIssues, setCollapsedIssues] = useState<Set<number>>(new Set());
   const [localIssues, setLocalIssues] = useState<Issue[]>(issues);
   const [updatingIssueIds, setUpdatingIssueIds] = useState<Set<number>>(new Set());
@@ -204,9 +206,15 @@ export default function TimeRecordTree({
     }
   };
 
-  const projectTree = useMemo<ProjectNode[]>(() => {
+  const effectiveDisplaySort = useMemo(
+    () => displaySort ?? displaySortFromLegacy(projectSort, issueSort),
+    [displaySort, projectSort, issueSort],
+  );
+
+  const { displayRows, treeIssuesByRowKey, projectById } = useMemo(() => {
     const projectIds = new Set(projects.map((p) => p.id));
     const filteredIssues = localIssues.filter((i) => projectIds.has(i.projectId));
+    const byId = new Map(projects.map((p) => [p.id, p]));
 
     const entriesByIssueId = new Map<number, TimeEntry[]>();
     for (const entry of timeEntries) {
@@ -216,22 +224,26 @@ export default function TimeRecordTree({
       }
     }
 
-    const issuesByProjectId = new Map<number, TreeIssue[]>();
-    const byProject = new Map<number, Issue[]>();
-    for (const issue of filteredIssues) {
-      if (!byProject.has(issue.projectId)) byProject.set(issue.projectId, []);
-      byProject.get(issue.projectId)!.push(issue);
-    }
-    for (const [projectId, projectIssues] of byProject) {
-      const ordered = orderIssuesHierarchically(projectIssues, issueSort);
+    const rows = buildGanttTimeDisplayRows({
+      projects,
+      issues: filteredIssues,
+      displaySort: effectiveDisplaySort,
+      showEmptyProjects: false,
+      collapsedKeys: collapsedProjects,
+    });
+
+    const issuesByRow = new Map<string, TreeIssue[]>();
+    for (const row of rows) {
+      if (row.type !== 'project') continue;
+      const projectIssues = row.issues.map((o) => o.issue);
       const childIds = new Set(
         projectIssues
           .filter((i) => i.parentId != null && projectIssues.some((p) => p.id === i.parentId))
           .map((i) => i.parentId as number),
       );
-      issuesByProjectId.set(
-        projectId,
-        ordered.map(({ issue, depth }) => ({
+      issuesByRow.set(
+        row.rowKey,
+        row.issues.map(({ issue, depth }) => ({
           issue,
           depth,
           hasChildren: childIds.has(issue.id),
@@ -241,46 +253,14 @@ export default function TimeRecordTree({
       );
     }
 
-    const childrenByParentId = new Map<number, Project[]>();
-    for (const project of projects) {
-      if (project.parentId && projectIds.has(project.parentId)) {
-        if (!childrenByParentId.has(project.parentId)) childrenByParentId.set(project.parentId, []);
-        childrenByParentId.get(project.parentId)!.push(project);
-      }
-    }
-    for (const [parentId, list] of childrenByParentId) {
-      childrenByParentId.set(parentId, sortSiblingProjects(list, projectSort));
-    }
+    return { displayRows: rows, treeIssuesByRowKey: issuesByRow, projectById: byId };
+  }, [projects, localIssues, timeEntries, effectiveDisplaySort, collapsedProjects]);
 
-    function hasContent(projectId: number): boolean {
-      if (issuesByProjectId.has(projectId)) return true;
-      return (childrenByParentId.get(projectId) || []).some((c) => hasContent(c.id));
-    }
-
-    function buildNode(project: Project, depth: number): ProjectNode | null {
-      const children = (childrenByParentId.get(project.id) || [])
-        .map((c) => buildNode(c, depth + 1))
-        .filter((n): n is ProjectNode => n !== null);
-      const treeIssues = issuesByProjectId.get(project.id) || [];
-      if (treeIssues.length === 0 && children.length === 0) return null;
-      return { project, depth, treeIssues, children };
-    }
-
-    const rootProjects = sortSiblingProjects(
-      projects.filter((p) => !p.parentId || !projectIds.has(p.parentId)),
-      projectSort,
-    );
-    return rootProjects
-      .filter((p) => hasContent(p.id))
-      .map((p) => buildNode(p, 0))
-      .filter((n): n is ProjectNode => n !== null);
-  }, [projects, localIssues, timeEntries, projectSort, issueSort]);
-
-  const toggleProject = (id: number) => {
+  const toggleProject = (rowKey: string) => {
     setCollapsedProjects((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      if (next.has(rowKey)) next.delete(rowKey);
+      else next.add(rowKey);
       return next;
     });
   };
@@ -376,46 +356,55 @@ export default function TimeRecordTree({
     }
   };
 
-  const collectFlatMeta = (node: ProjectNode, rootProjectId: number, out: FlatRowMeta[]) => {
-    const { project, treeIssues, children } = node;
-    out.push({ rootProjectId });
-    if (collapsedProjects.has(project.id)) return;
-
+  const collectFlatMeta = (
+    row: GanttTimeProjectRow,
+    rootKey: string,
+    out: FlatRowMeta[],
+  ) => {
+    out.push({ rootKey });
+    if (collapsedProjects.has(row.rowKey)) return;
+    const treeIssues = treeIssuesByRowKey.get(row.rowKey) ?? [];
     let skipUntilDepth: number | null = null;
     for (const { issue, depth: issueDepth, entries } of treeIssues) {
       if (skipUntilDepth != null) {
         if (issueDepth > skipUntilDepth) continue;
         skipUntilDepth = null;
       }
-      out.push({ rootProjectId });
+      out.push({ rootKey });
       if (collapsedIssues.has(issue.id)) {
         skipUntilDepth = issueDepth;
         continue;
       }
       for (const _entry of entries) {
-        out.push({ rootProjectId });
+        out.push({ rootKey });
       }
       if (addingForIssueId === issue.id) {
-        out.push({ rootProjectId });
+        out.push({ rootKey });
       }
-    }
-    for (const child of children) {
-      collectFlatMeta(child, rootProjectId, out);
     }
   };
 
   const flatMeta = useMemo(() => {
     const out: FlatRowMeta[] = [];
-    for (const node of projectTree) {
-      collectFlatMeta(node, node.project.id, out);
+    let rootKey = 'root';
+    for (const row of displayRows) {
+      if (row.type === 'heading') {
+        if (row.depth === 0) rootKey = row.rowKey;
+        out.push({ rootKey });
+        continue;
+      }
+      if (row.depth === 0 && !displayRows.some((r) => r.type === 'heading')) {
+        rootKey = row.rowKey;
+      }
+      collectFlatMeta(row, rootKey, out);
     }
     return out;
-  }, [projectTree, collapsedProjects, collapsedIssues, addingForIssueId]);
+  }, [displayRows, treeIssuesByRowKey, collapsedProjects, collapsedIssues, addingForIssueId]);
 
   const borderForIndex = (index: number): RowBorderKind => {
     const current = flatMeta[index];
     const next = flatMeta[index + 1] ?? null;
-    if (!next || next.rootProjectId !== current.rootProjectId) return 'root';
+    if (!next || next.rootKey !== current.rootKey) return 'root';
     return 'normal';
   };
 
@@ -490,10 +479,35 @@ export default function TimeRecordTree({
     </>
   );
 
-  const renderProjectNode = (node: ProjectNode, metaOffset: { i: number }): ReactNode[] => {
-    const { project, depth, treeIssues, children } = node;
-    const isCollapsed = collapsedProjects.has(project.id);
-    const totalHours = calcChildHours(node);
+  const renderProjectNode = (row: GanttTimeProjectRow, metaOffset: { i: number }): ReactNode[] => {
+    const project =
+      projectById.get(row.projectId) ??
+      ({
+        id: row.projectId,
+        name: row.projectName,
+        identifier: '',
+        status: row.projectStatus ?? 'active',
+        createdAt: '',
+        company: row.companyName ? { id: 0, name: row.companyName } : null,
+      } as Project);
+    const depth = row.depth;
+    const treeIssues = treeIssuesByRowKey.get(row.rowKey) ?? [];
+    const isCollapsed = collapsedProjects.has(row.rowKey);
+    const totalHours = (() => {
+      const start = displayRows.findIndex((r) => r.type === 'project' && r.rowKey === row.rowKey);
+      let sum = 0;
+      for (let i = start; i < displayRows.length; i++) {
+        const item = displayRows[i];
+        if (item.type !== 'project') break;
+        if (i > start && item.depth <= row.depth) break;
+        const issues = treeIssuesByRowKey.get(item.rowKey) ?? [];
+        sum += issues.reduce(
+          (s, { entries }) => s + entries.reduce((acc, e) => acc + e.hours, 0),
+          0,
+        );
+      }
+      return sum;
+    })();
     const rows: ReactNode[] = [];
 
     const takeBorder = () => {
@@ -503,11 +517,11 @@ export default function TimeRecordTree({
     };
 
     rows.push(
-      <tr key={`p-${project.id}`} className="bg-slate-50 text-xs" style={rowStyle(takeBorder())}>
+      <tr key={row.rowKey} className="bg-slate-50 text-xs" style={rowStyle(takeBorder())}>
         <td className="pr-2 align-middle" style={{ paddingLeft: projectIndentPx(depth) }}>
           <div className="flex items-center min-w-0" style={{ gap: CHEVRON_LABEL_GAP }}>
             <button
-              onClick={() => toggleProject(project.id)}
+              onClick={() => toggleProject(row.rowKey)}
               className="text-gray-500 hover:text-gray-700 inline-flex items-center flex-shrink-0"
             >
               {isCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
@@ -548,7 +562,7 @@ export default function TimeRecordTree({
         const canCollapse = hasChildren || entries.length > 0 || isAddingHere;
 
         rows.push(
-          <tr key={`i-${issue.id}`} className="bg-sky-50/40 hover:bg-sky-50/60 text-xs" style={rowStyle(takeBorder())}>
+          <tr key={`${row.rowKey}:i-${issue.id}`} className="bg-sky-50/40 hover:bg-sky-50/60 text-xs" style={rowStyle(takeBorder())}>
             <td className="pr-2 align-middle" style={{ paddingLeft: ticketPad }}>
               <div className="flex items-center min-w-0" style={{ gap: CHEVRON_LABEL_GAP }}>
                 {canCollapse ? (
@@ -604,7 +618,7 @@ export default function TimeRecordTree({
 
           if (isEditing) {
             rows.push(
-              <tr key={`e-${entry.id}`} className="bg-amber-50/60 text-xs" style={rowStyle(takeBorder(), { form: true })}>
+              <tr key={`${row.rowKey}:e-${entry.id}`} className="bg-amber-50/60 text-xs" style={rowStyle(takeBorder(), { form: true })}>
                 <td className="py-1.5 text-amber-600 font-medium align-middle" style={{ paddingLeft: entryPad }}>
                   編集
                 </td>
@@ -671,7 +685,7 @@ export default function TimeRecordTree({
             );
           } else {
             rows.push(
-              <tr key={`e-${entry.id}`} className="bg-white group text-xs" style={rowStyle(takeBorder(), { entry: true })}>
+              <tr key={`${row.rowKey}:e-${entry.id}`} className="bg-white group text-xs" style={rowStyle(takeBorder(), { entry: true })}>
                 <td className="align-middle" style={{ paddingLeft: entryPad }}></td>
                 {emptyIssueFieldCells}
                 <td className="px-3 py-1.5 align-middle text-gray-600 whitespace-nowrap">
@@ -710,7 +724,7 @@ export default function TimeRecordTree({
 
         if (isAddingHere) {
           rows.push(
-            <tr key={`new-${issue.id}`} className="bg-white text-xs" style={rowStyle(takeBorder(), { form: true })}>
+            <tr key={`${row.rowKey}:new-${issue.id}`} className="bg-white text-xs" style={rowStyle(takeBorder(), { form: true })}>
               <td className="py-1.5 text-sky-500 font-medium align-middle" style={{ paddingLeft: entryPad }}>
                 新規
               </td>
@@ -775,19 +789,50 @@ export default function TimeRecordTree({
           );
         }
       });
-
-      children.forEach((child) => rows.push(...renderProjectNode(child, metaOffset)));
     }
 
     return rows;
   };
 
-  const grandTotalHours = useMemo(
-    () => projectTree.reduce((sum, node) => sum + calcChildHours(node), 0),
-    [projectTree],
-  );
+  const renderDisplayRows = (metaOffset: { i: number }): ReactNode[] => {
+    const rows: ReactNode[] = [];
+    for (const item of displayRows) {
+      if (item.type === 'heading') {
+        const takeBorder = () => {
+          const border = borderForIndex(metaOffset.i);
+          metaOffset.i += 1;
+          return border;
+        };
+        rows.push(
+          <tr key={item.rowKey} className="bg-amber-50 text-xs" style={rowStyle(takeBorder())}>
+            <td
+              className="px-2 align-middle font-semibold text-amber-900"
+              style={{ paddingLeft: projectIndentPx(item.depth) }}
+              colSpan={9}
+            >
+              {item.label}
+            </td>
+          </tr>,
+        );
+        continue;
+      }
+      rows.push(...renderProjectNode(item, metaOffset));
+    }
+    return rows;
+  };
 
-  if (projectTree.length === 0) {
+  const grandTotalHours = useMemo(() => {
+    const seen = new Set<number>();
+    let sum = 0;
+    for (const entry of timeEntries) {
+      if (seen.has(entry.id)) continue;
+      seen.add(entry.id);
+      sum += entry.hours;
+    }
+    return sum;
+  }, [timeEntries]);
+
+  if (displayRows.length === 0) {
     return (
       <div className="bg-white rounded-lg shadow">
         <div className="text-center py-12 text-gray-500">表示するデータがありません</div>
@@ -814,7 +859,7 @@ export default function TimeRecordTree({
           </tr>
         </thead>
         <tbody>
-          {projectTree.flatMap((node) => renderProjectNode(node, metaOffset))}
+          {renderDisplayRows(metaOffset)}
         </tbody>
         <tfoot>
           <tr className="bg-slate-100" style={{ height: TIME_ROW_HEIGHT, boxSizing: 'border-box' }}>
@@ -834,10 +879,4 @@ export default function TimeRecordTree({
       </table>
     </div>
   );
-}
-
-function calcChildHours(node: ProjectNode): number {
-  const own = node.treeIssues.reduce((sum, { entries }) => sum + entries.reduce((s, e) => s + e.hours, 0), 0);
-  const childTotal = node.children.reduce((sum, c) => sum + calcChildHours(c), 0);
-  return own + childTotal;
 }

@@ -650,6 +650,13 @@ export interface SavedSearchFilter {
     /** 省略値の位置（期日・開始日・終了日・担当者など。省略時は末尾） */
     emptyPlacement?: 'first' | 'last';
   }[];
+  /** ガント／時間: プロジェクト＋チケット統合並び替え（省略時は listSort + issueSort から復元） */
+  displaySort?: {
+    scope: 'project' | 'issue';
+    key: string;
+    direction: 'asc' | 'desc';
+    emptyPlacement?: 'first' | 'last';
+  }[];
 }
 
 export interface SavedSearch {

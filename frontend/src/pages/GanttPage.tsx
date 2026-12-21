@@ -33,7 +33,7 @@ export default function GanttPage() {
   const [issueFormula, setIssueFormula] = useState('');
   const [issueSort, setIssueSort] = useState<IssueListSort[]>(() => [...DEFAULT_ISSUE_LIST_SORT]);
   const [showIssueSortModal, setShowIssueSortModal] = useState(false);
-  const [collapsedProjects, setCollapsedProjects] = useState<Set<number>>(new Set());
+  const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(new Set());
 
   const issueFilter = useMemo(
     () => extractIssueFilterFromFormula(issueFormula),

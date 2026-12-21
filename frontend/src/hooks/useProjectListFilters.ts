@@ -10,6 +10,13 @@ import {
 } from '../utils/projectListStorage';
 import type { ProjectListSort } from '../utils/projectTree';
 import type { IssueListSort } from '../utils/issueSort';
+import {
+  issueSortsFromDisplay,
+  mergeDisplaySortFromIssueSort,
+  mergeDisplaySortFromListSort,
+  projectSortsFromDisplay,
+  type DisplaySort,
+} from '../utils/displaySort';
 
 export function useProjectListFilters(initialViewMode?: ProjectListViewMode) {
   const persisted = useMemo(() => readPersistedProjectList(), []);
@@ -33,12 +40,31 @@ export function useProjectListFilters(initialViewMode?: ProjectListViewMode) {
   const [showEmptyProjects, setShowEmptyProjects] = useState(
     () => persisted?.showEmptyProjects ?? defaults.showEmptyProjects,
   );
-  const [listSort, setListSort] = useState<ProjectListSort[]>(
+  const [listSort, setListSortState] = useState<ProjectListSort[]>(
     () => persisted?.listSort ?? defaults.listSort,
   );
-  const [issueSort, setIssueSort] = useState<IssueListSort[]>(
+  const [issueSort, setIssueSortState] = useState<IssueListSort[]>(
     () => persisted?.issueSort ?? defaults.issueSort,
   );
+  const [displaySort, setDisplaySortState] = useState<DisplaySort[]>(
+    () => persisted?.displaySort ?? defaults.displaySort,
+  );
+
+  const setListSort = useCallback((next: ProjectListSort[]) => {
+    setListSortState(next);
+    setDisplaySortState((prev) => mergeDisplaySortFromListSort(prev, next));
+  }, []);
+
+  const setIssueSort = useCallback((next: IssueListSort[]) => {
+    setIssueSortState(next);
+    setDisplaySortState((prev) => mergeDisplaySortFromIssueSort(prev, next));
+  }, []);
+
+  const setDisplaySort = useCallback((next: DisplaySort[]) => {
+    setDisplaySortState(next);
+    setListSortState(projectSortsFromDisplay(next));
+    setIssueSortState(issueSortsFromDisplay(next));
+  }, []);
 
   useEffect(() => {
     try {
@@ -52,6 +78,7 @@ export function useProjectListFilters(initialViewMode?: ProjectListViewMode) {
         showEmptyProjects,
         listSort,
         issueSort,
+        displaySort,
       };
       sessionStorage.setItem(PROJECT_LIST_STORAGE_KEY, JSON.stringify(payload));
     } catch {
@@ -66,6 +93,7 @@ export function useProjectListFilters(initialViewMode?: ProjectListViewMode) {
     showEmptyProjects,
     listSort,
     issueSort,
+    displaySort,
   ]);
 
   useEffect(() => {
@@ -77,8 +105,9 @@ export function useProjectListFilters(initialViewMode?: ProjectListViewMode) {
       setIssueFilter(d.issueFilter);
       setGanttZoom(d.ganttZoom);
       setShowEmptyProjects(d.showEmptyProjects);
-      setListSort(d.listSort);
-      setIssueSort(d.issueSort);
+      setListSortState(d.listSort);
+      setIssueSortState(d.issueSort);
+      setDisplaySortState(d.displaySort);
     };
     window.addEventListener(PROJECT_LIST_RESET_EVENT, onReset);
     return () => window.removeEventListener(PROJECT_LIST_RESET_EVENT, onReset);
@@ -117,5 +146,7 @@ export function useProjectListFilters(initialViewMode?: ProjectListViewMode) {
     setListSort,
     issueSort,
     setIssueSort,
+    displaySort,
+    setDisplaySort,
   };
 }

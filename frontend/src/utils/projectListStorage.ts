@@ -23,6 +23,11 @@ import {
   type IssueListSortKey,
 } from './issueSort';
 import {
+  DEFAULT_DISPLAY_SORT,
+  parseDisplaySort,
+  type DisplaySort,
+} from './displaySort';
+import {
   isDateRangeRelativePreset,
   isDateRangeSpecifyMode,
   type DateRangeRelativePreset,
@@ -52,6 +57,8 @@ export type PersistedProjectList = {
   listSort: ProjectListSort[];
   /** ガント／カンバン／時間: チケット複合並び替え */
   issueSort: IssueListSort[];
+  /** ガント／時間: プロジェクト＋チケット統合並び替え */
+  displaySort: DisplaySort[];
 };
 
 export function defaultPersistedProjectList(): Omit<PersistedProjectList, 'v'> {
@@ -64,6 +71,7 @@ export function defaultPersistedProjectList(): Omit<PersistedProjectList, 'v'> {
     showEmptyProjects: true,
     listSort: [...DEFAULT_PROJECT_LIST_SORT],
     issueSort: [...DEFAULT_ISSUE_LIST_SORT],
+    displaySort: [...DEFAULT_DISPLAY_SORT],
   };
 }
 
@@ -282,6 +290,11 @@ export function readPersistedProjectList(): Omit<PersistedProjectList, 'v'> | nu
       showEmptyProjects: typeof o.showEmptyProjects === 'boolean' ? o.showEmptyProjects : true,
       listSort: parseListSort(o as unknown as Record<string, unknown>),
       issueSort: parseIssueSort(o as unknown as Record<string, unknown>),
+      displaySort: parseDisplaySort(
+        o as unknown as Record<string, unknown>,
+        parseListSort(o as unknown as Record<string, unknown>),
+        parseIssueSort(o as unknown as Record<string, unknown>),
+      ),
     };
   } catch {
     return null;

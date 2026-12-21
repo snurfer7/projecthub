@@ -14,8 +14,14 @@ import { formatEstimatedHours, formatDateToYYYYMMDD } from '../utils/format';
 import { addWorkingDays, advanceToWorkingDay, isNonWorkingDay } from '../utils/holidayCalendar';
 import Combobox from './Combobox';
 import CustomDatePicker from './CustomDatePicker';
-import { filterProjectsKeepingAncestorsOfTicketed, sortSiblingProjects, type ProjectListSort } from '../utils/projectTree';
+import { type ProjectListSort } from '../utils/projectTree';
 import { orderIssuesHierarchically, type IssueListSort } from '../utils/issueSort';
+import { displaySortFromLegacy, type DisplaySort } from '../utils/displaySort';
+import {
+  buildGanttTimeDisplayRows,
+  type GanttTimeDisplayRow,
+  type GanttTimeProjectRow,
+} from '../utils/ganttTimeRows';
 import type { PermissionMap } from '../types';
 import { usePermissions } from '../hooks/usePermissions';
 import { codesForFieldInputCheck } from '../constants/fieldPermissionAliases';
@@ -52,6 +58,8 @@ interface GanttChartProps {
   projectSort?: ProjectListSort[];
   /** チケットの並び替え（兄弟間。親子のまとまりは維持） */
   issueSort?: IssueListSort[];
+  /** ガント一覧: プロジェクト＋チケット統合並び替え */
+  displaySort?: DisplaySort[];
   /** チケット作成・編集モーダル用のプロジェクトロール権限（単一プロジェクト時） */
   issueFormPermissions?: PermissionMap;
   onUpdateIssue: (id: number, data: GanttIssueUpdateData) => Promise<void>;
@@ -74,8 +82,8 @@ interface GanttChartProps {
   filterAssignedToGroupMemberIds?: (number | string)[];
   /** true のとき担当未設定チケットを担当者条件の OR 対象に含める */
   filterIncludeUnassigned?: boolean;
-  collapsedProjects?: Set<number>;
-  onCollapsedProjectsChange?: (collapsed: Set<number>) => void;
+  collapsedProjects?: Set<string>;
+  onCollapsedProjectsChange?: (collapsed: Set<string>) => void;
 }
 
 type ZoomLevel = 'day' | 'month' | 'year';
@@ -613,6 +621,7 @@ export default function GanttChart({
   showEmptyProjects = true,
   projectSort,
   issueSort,
+  displaySort,
   onUpdateIssue, 
   onIssueCreated, 
   onRelationCreated, 
@@ -632,7 +641,7 @@ export default function GanttChart({
   filterAssignedToGroupIds: propsFilterAssignedToGroupIds = [],
   filterAssignedToGroupMemberIds: _propsFilterAssignedToGroupMemberIds = [],
   filterIncludeUnassigned = false,
-  collapsedProjects: propsCollapsedProjects = new Set(),
+  collapsedProjects: propsCollapsedProjects,
   onCollapsedProjectsChange,
   issueFormPermissions,
 }: GanttChartProps) {
@@ -794,7 +803,7 @@ export default function GanttChart({
   const [internalFilterTrackerIds, setInternalFilterTrackerIds] = useState<(number | string)[]>([]);
   const [internalFilterAssignedToIds, setInternalFilterAssignedToIds] = useState<(number | string)[]>([]);
   const [internalFilterStatusIds, setInternalFilterStatusIds] = useState<(number | string)[]>([]);
-  const [internalCollapsedProjects, setInternalCollapsedProjects] = useState<Set<number>>(new Set());
+  const [internalCollapsedProjects, setInternalCollapsedProjects] = useState<Set<string>>(new Set());
   
   // 外部propsを優先、なければ内部状態を使用
   const zoom = propsZoom ?? internalZoom;
@@ -842,7 +851,7 @@ export default function GanttChart({
   // filterAssignedToGroupMemberIds は後方互換の props のみ（マッチングには使わない）
 
   const collapsedProjects = propsCollapsedProjects ?? internalCollapsedProjects;
-  const setCollapsedProjects = (c: Set<number>) => {
+  const setCollapsedProjects = (c: Set<string>) => {
     setInternalCollapsedProjects(c);
     onCollapsedProjectsChange?.(c);
   };
@@ -970,12 +979,12 @@ export default function GanttChart({
     }
   }, []);
 
-  const toggleCollapse = useCallback((projectId: number) => {
+  const toggleCollapse = useCallback((rowKey: string) => {
     const next = new Set(collapsedProjects);
-    if (next.has(projectId)) {
-      next.delete(projectId);
+    if (next.has(rowKey)) {
+      next.delete(rowKey);
     } else {
-      next.add(projectId);
+      next.add(rowKey);
     }
     setCollapsedProjects(next);
   }, [collapsedProjects, setCollapsedProjects]);
@@ -1414,23 +1423,32 @@ export default function GanttChart({
     return bands;
   }, [chartStart, totalDays, dayWidth, zoom, systemSettings]);
 
+  const effectiveDisplaySort = useMemo(
+    () => displaySort ?? displaySortFromLegacy(projectSort, issueSort),
+    [displaySort, projectSort, issueSort],
+  );
+
   // showProject時にプロジェクトごとにグループ化（ツリー表示対応）
-  const { groupedIssues, issueDepthById } = useMemo(() => {
-    const depthMap = new Map<number, number>();
+  const { displayRows, groupedIssues, issueDepthById } = useMemo(() => {
+    const depthMap = new Map<string, number>();
 
     if (!showProject) {
       const ordered = orderIssuesHierarchically(filteredIssues, issueSort);
-      ordered.forEach(({ issue, depth }) => depthMap.set(issue.id, depth));
+      ordered.forEach(({ issue, depth }) => depthMap.set(`flat:${issue.id}`, depth));
       return {
+        displayRows: [] as GanttTimeDisplayRow[],
         groupedIssues: [{
           projectName: '',
           companyName: null,
           projectId: 0,
+          rowKey: 'flat',
           projectDueDate: null,
           projectStatus: null,
           totalEstimatedHours: null,
           totalActualHours: null,
+          hoursFromDisplayedIssues: false,
           issues: ordered.map((o) => o.issue),
+          issueDepths: ordered.map((o) => o.depth),
           depth: 0,
           hasChildren: false,
         }],
@@ -1438,177 +1456,83 @@ export default function GanttChart({
       };
     }
 
-    const groups: Record<number, {
-      projectName: string;
-      companyName: string | null;
-      projectId: number;
-      projectDueDate: string | null;
-      projectStatus: string | null;
-      totalEstimatedHours: number | null;
-      totalActualHours: number | null;
-      issues: Issue[];
-      depth: number;
-    }> = {};
-
-    projects.forEach((project) => {
-      groups[project.id] = {
-        projectName: project.name,
-        companyName: project.company?.name ?? null,
-        projectId: project.id,
-        projectDueDate: project.dueDate || null,
-        projectStatus: project.status || null,
-        totalEstimatedHours: project.totalEstimatedHours ?? null,
-        totalActualHours: project.totalActualHours ?? null,
-        issues: [],
-        depth: 0,
-      };
+    const rows = buildGanttTimeDisplayRows({
+      projects,
+      issues: filteredIssues,
+      displaySort: effectiveDisplaySort,
+      showEmptyProjects,
+      collapsedKeys: collapsedProjects,
     });
 
-    filteredIssues.forEach((issue) => {
-      const pid = issue.projectId;
-      if (!groups[pid]) {
-        groups[pid] = {
-          projectName: issue.project?.name || `Project ${pid}`,
-          companyName: null,
-          projectId: pid,
-          projectDueDate: null,
-          projectStatus: null,
-          totalEstimatedHours: null,
-          totalActualHours: null,
-          issues: [],
-          depth: 0,
+    const groups = rows
+      .filter((row): row is GanttTimeProjectRow => row.type === 'project')
+      .map((row) => {
+        row.issues.forEach(({ issue, depth }) => {
+          depthMap.set(`${row.rowKey}:${issue.id}`, depth);
+        });
+        return {
+          projectName: row.projectName,
+          companyName: row.companyName,
+          projectId: row.projectId,
+          rowKey: row.rowKey,
+          projectDueDate: row.projectDueDate,
+          projectStatus: row.projectStatus,
+          totalEstimatedHours: row.totalEstimatedHours,
+          totalActualHours: row.totalActualHours,
+          hoursFromDisplayedIssues: row.hoursFromDisplayedIssues,
+          issues: row.issues.map((o) => o.issue),
+          issueDepths: row.issues.map((o) => o.depth),
+          depth: row.depth,
+          hasChildren: row.hasChildren,
         };
-      }
-      groups[pid].issues.push(issue);
-    });
-
-    if (!showEmptyProjects) {
-      const idsWithIssues = new Set(
-        Object.keys(groups)
-          .map(Number)
-          .filter((id) => groups[id].issues.length > 0),
-      );
-      const kept = filterProjectsKeepingAncestorsOfTicketed(
-        projects.filter((p) => groups[p.id]),
-        idsWithIssues,
-      );
-      const keepIds = new Set(kept.map((p) => p.id));
-      idsWithIssues.forEach((id) => keepIds.add(id));
-      Object.keys(groups).forEach((key) => {
-        const id = Number(key);
-        if (!keepIds.has(id)) delete groups[id];
       });
-    }
 
-    Object.values(groups).forEach((group) => {
-      const ordered = orderIssuesHierarchically(group.issues, issueSort);
-      group.issues = ordered.map((o) => o.issue);
-      ordered.forEach(({ issue, depth }) => depthMap.set(issue.id, depth));
-    });
-
-    // Build parent -> children map
-    const childrenMap: Record<number, number[]> = {};
-    const projectIds = new Set(Object.keys(groups).map(Number));
-    projects.forEach((project) => {
-      const parentId = project.parentId;
-      if (parentId && projectIds.has(parentId) && projectIds.has(project.id)) {
-        if (!childrenMap[parentId]) childrenMap[parentId] = [];
-        childrenMap[parentId].push(project.id);
-      }
-    });
-
-    const projectById = new Map(projects.map((p) => [p.id, p]));
-
-    const rootIds = sortSiblingProjects(
-      projects.filter((p) => projectIds.has(p.id) && (!p.parentId || !projectIds.has(p.parentId))),
-      projectSort,
-    ).map((p) => p.id);
-
-    // groups にだけ存在し projects に無い孤立 ID もルートとして扱う
-    const rootIdSet = new Set(rootIds);
-    Object.keys(groups).map(Number).forEach((id) => {
-      if (!projects.some((p) => p.id === id) && !rootIdSet.has(id)) {
-        rootIds.push(id);
-        rootIdSet.add(id);
-      }
-    });
-
-    const result: {
-      projectName: string;
-      companyName: string | null;
-      projectId: number;
-      projectDueDate: string | null;
-      projectStatus: string | null;
-      totalEstimatedHours: number | null;
-      totalActualHours: number | null;
-      issues: Issue[];
-      depth: number;
-      hasChildren: boolean;
-    }[] = [];
-    const visited = new Set<number>();
-
-    const sortChildIds = (ids: number[]) =>
-      sortSiblingProjects(
-        ids.map((id) => {
-          const fromProjects = projectById.get(id);
-          if (fromProjects) return fromProjects;
-          const g = groups[id];
-          return {
-            id,
-            name: g?.projectName ?? '',
-            identifier: '',
-            status: 'active',
-            dueDate: g?.projectDueDate ?? null,
-            company: g?.companyName ? { id: 0, name: g.companyName } : null,
-            _count: { issues: g?.issues.length ?? 0 },
-          } as Project;
-        }),
-        projectSort,
-      ).map((p) => p.id);
-
-    const traverse = (id: number, depth: number, ancestorCollapsed: boolean) => {
-      if (visited.has(id)) return;
-      visited.add(id);
-      const group = groups[id];
-      if (!group) return;
-      group.depth = depth;
-      const children = sortChildIds(childrenMap[id] || []);
-      const hasChildren = children.length > 0 || group.issues.length > 0;
-      if (!ancestorCollapsed) {
-        result.push({ ...group, hasChildren });
-      }
-      const isCollapsed = collapsedProjects.has(id);
-      children.forEach((childId) => traverse(childId, depth + 1, ancestorCollapsed || isCollapsed));
-    };
-
-    rootIds.forEach((id) => traverse(id, 0, false));
-
-    Object.keys(groups).map(Number).forEach((id) => {
-      if (!visited.has(id)) result.push({ ...groups[id], depth: 0, hasChildren: false });
-    });
-
-    return { groupedIssues: result, issueDepthById: depthMap };
-  }, [filteredIssues, projects, showProject, showEmptyProjects, collapsedProjects, projectSort, issueSort]);
+    return { displayRows: rows, groupedIssues: groups, issueDepthById: depthMap };
+  }, [
+    filteredIssues,
+    projects,
+    showProject,
+    showEmptyProjects,
+    collapsedProjects,
+    projectSort,
+    issueSort,
+    effectiveDisplaySort,
+  ]);
 
   // 各チケットの絶対位置を計算（線引き用）
   const issuePositions = useMemo(() => {
     const pos: Record<number, { left: number; width: number; top: number; edgeTip: 'left' | 'right' | null }> = {};
     let currentIndex = 0;
 
-    groupedIssues.forEach((group) => {
-      // プロジェクト行の分をカウント
-      if (showProject) {
-        currentIndex++;
-      }
+    if (!showProject) {
+      groupedIssues.forEach((group) => {
+        group.issues.forEach((issue) => {
+          const bar = getBarPosition(issue);
+          if (bar && pos[issue.id] == null) {
+            pos[issue.id] = {
+              left: bar.left,
+              width: bar.width,
+              edgeTip: bar.edgeTip,
+              top: currentIndex * GANTT_ROW_HEIGHT + GANTT_BAR_CENTER_OFFSET,
+            };
+          }
+          currentIndex++;
+        });
+      });
+      return pos;
+    }
 
-      group.issues.forEach((issue) => {
+    displayRows.forEach((row) => {
+      currentIndex++;
+      if (row.type !== 'project') return;
+      if (collapsedProjects.has(row.rowKey)) return;
+      row.issues.forEach(({ issue }) => {
         const bar = getBarPosition(issue);
-        if (bar) {
+        if (bar && pos[issue.id] == null) {
           pos[issue.id] = {
             left: bar.left,
             width: bar.width,
             edgeTip: bar.edgeTip,
-            // バー縦方向の中央（本体コンテナ基準。ヘッダーは別要素）
             top: currentIndex * GANTT_ROW_HEIGHT + GANTT_BAR_CENTER_OFFSET,
           };
         }
@@ -1616,7 +1540,7 @@ export default function GanttChart({
       });
     });
     return pos;
-  }, [groupedIssues, getBarPosition, showProject]);
+  }, [groupedIssues, displayRows, getBarPosition, showProject, collapsedProjects]);
 
   // チケット期間からプロジェクトバーの位置を算出（グレー）
   const getProjectBarFromIssues = useCallback((groupIssues: Issue[]) => {
@@ -1888,7 +1812,7 @@ export default function GanttChart({
     return new Set(
       groupedIssues
         .filter((g) => g.hasChildren)
-        .map((g) => g.projectId)
+        .map((g) => g.rowKey)
     );
   }, [groupedIssues]);
 
@@ -1916,7 +1840,7 @@ export default function GanttChart({
         <div className="bg-white rounded-lg shadow p-8 text-center text-gray-500">
           チケットがありません
         </div>
-      ) : showProject && groupedIssues.length === 0 ? (
+      ) : showProject && displayRows.length === 0 ? (
         <div className="bg-white rounded-lg shadow p-8 text-center text-gray-500">
           プロジェクトがありません
         </div>
@@ -2124,18 +2048,40 @@ export default function GanttChart({
           <div className="overflow-x-auto relative" ref={setChartBodyRef}>
             <div className="relative" style={{ minWidth: totalDays * dayWidth + leftColWidth }}>
             {/* チケット行 */}
-            {groupedIssues.map((group, groupIndex) => {
-              const nextGroup = groupedIssues[groupIndex + 1];
-              const nextProjectDepth = nextGroup ? nextGroup.depth : null;
-              const ticketsVisible = !collapsedProjects.has(group.projectId) && group.issues.length > 0;
+            {(showProject ? displayRows : groupedIssues.map((g) => ({ type: 'project' as const, rowKey: g.rowKey }))).map((item, itemIndex) => {
+              if (showProject && item.type === 'heading') {
+                return (
+                  <div
+                    key={item.rowKey}
+                    className="flex bg-amber-50"
+                    style={{ height: GANTT_ROW_HEIGHT, boxSizing: 'border-box', ...rowBorderStyle('normal') }}
+                  >
+                    <div
+                      style={{ width: leftColWidth, paddingLeft: item.depth * 16 + 8 }}
+                      className="flex-shrink-0 text-xs font-semibold text-amber-900 border-r flex items-center sticky left-0 z-20 bg-amber-50"
+                    >
+                      {item.label}
+                    </div>
+                    <div className="relative flex-1" style={{ height: GANTT_ROW_CONTENT_HEIGHT }} />
+                  </div>
+                );
+              }
+              const group = showProject
+                ? groupedIssues.find((g) => g.rowKey === item.rowKey)!
+                : groupedIssues[itemIndex];
+              const nextProject = showProject
+                ? displayRows.slice(itemIndex + 1).find((r) => r.type === 'project')
+                : groupedIssues[itemIndex + 1];
+              const nextProjectDepth = nextProject ? nextProject.depth : null;
+              const ticketsVisible = !collapsedProjects.has(group.rowKey) && group.issues.length > 0;
 
               return (
-              <div key={group.projectId}>
+              <div key={group.rowKey}>
                 {showProject && (() => {
                   const projectIssuesBar = getProjectBarFromIssues(group.issues);
                   const projectDueDateBar = getProjectDueDateBar(group.projectDueDate);
                   const indentPx = group.depth * 16;
-                  const isCollapsed = collapsedProjects.has(group.projectId);
+                  const isCollapsed = collapsedProjects.has(group.rowKey);
                   // 塊の末尾は濃い実線。先頭上辺はヘッダー下線（同色・同太さ）で揃える
                   const projectRootEnd = !ticketsVisible && isRootBlockEnd(nextProjectDepth);
                   return (
@@ -2148,10 +2094,12 @@ export default function GanttChart({
                           const projectDueDateLabel = formatDueDateLabel(group.projectDueDate);
                           const projectDueDateOverdue = isDueDateOverdue(group.projectDueDate);
                           // API のプロジェクト合計を優先（チケット絞り込みに依存しない）。無い場合のみ表示中チケットから合算
-                          const projectEstimatedTotal =
-                            group.totalEstimatedHours ?? sumIssueHours(group.issues, 'estimatedHours');
-                          const projectActualTotal =
-                            group.totalActualHours ?? sumIssueHours(group.issues, 'actualHours');
+                          const projectEstimatedTotal = group.hoursFromDisplayedIssues
+                            ? sumIssueHours(group.issues, 'estimatedHours')
+                            : (group.totalEstimatedHours ?? sumIssueHours(group.issues, 'estimatedHours'));
+                          const projectActualTotal = group.hoursFromDisplayedIssues
+                            ? sumIssueHours(group.issues, 'actualHours')
+                            : (group.totalActualHours ?? sumIssueHours(group.issues, 'actualHours'));
                           const projectEstimatedLabel = formatHoursValue(projectEstimatedTotal);
                           const projectActualLabel = formatHoursValue(projectActualTotal);
                           const totalDayConversion = (systemSettings?.conversionTimes || []).reduce((a: number, b: number) => a + b, 0);
@@ -2171,7 +2119,7 @@ export default function GanttChart({
                               <span style={{ paddingLeft: indentPx + 4 }} className="flex items-center gap-1 min-w-0 px-0.5">
                                 {group.hasChildren ? (
                                   <button
-                                    onClick={() => toggleCollapse(group.projectId)}
+                                    onClick={() => toggleCollapse(group.rowKey)}
                                     className="flex-shrink-0 w-4 h-4 text-[10px] flex items-center justify-center text-slate-500 hover:text-slate-800 hover:bg-slate-200 rounded"
                                     title={isCollapsed ? '展開' : '折りたたむ'}
                                   >
@@ -2283,15 +2231,15 @@ export default function GanttChart({
                   );
                 })()}
 
-                {!collapsedProjects.has(group.projectId) && group.issues.map((issue, issueIndex) => {
+                {!collapsedProjects.has(group.rowKey) && group.issues.map((issue, issueIndex) => {
                   const bar = getBarPosition(issue);
                   const color = issue.status?.isClosed ? '#9CA3AF' : (trackerColorMap[issue.trackerId] || '#0EA5E9');
                   const isDragging = drag?.issueId === issue.id;
                   const isParent = issueHasChildren(issue, filteredIssues);
-                  const issueDepth = issueDepthById.get(issue.id) ?? 0;
+                  const issueDepth = group.issueDepths[issueIndex] ?? issueDepthById.get(`${group.rowKey}:${issue.id}`) ?? 0;
                   const isLastTicket = issueIndex === group.issues.length - 1;
                   const nextIssue = !isLastTicket ? group.issues[issueIndex + 1] : null;
-                  const nextIssueDepth = nextIssue != null ? (issueDepthById.get(nextIssue.id) ?? 0) : null;
+                  const nextIssueDepth = nextIssue != null ? (group.issueDepths[issueIndex + 1] ?? 0) : null;
                   let ticketBorder: RowBorderKind = 'normal';
                   if (showProject && isLastTicket && isRootBlockEnd(nextProjectDepth)) {
                     ticketBorder = 'root';
@@ -2301,7 +2249,7 @@ export default function GanttChart({
 
                   return (
                     <div
-                      key={issue.id}
+                      key={`${group.rowKey}:${issue.id}`}
                       className="flex group hover:bg-gray-50 text-[11px]"
                       style={{ height: GANTT_ROW_HEIGHT, boxSizing: 'border-box', ...rowBorderStyle(ticketBorder) }}
                     >

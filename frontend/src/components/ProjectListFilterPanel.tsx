@@ -5,6 +5,7 @@ import { IssueStatus, ProjectCompanyOption, Tracker, SavedSearch } from '../type
 import type { ProjectListViewMode } from '../utils/projectListStorage';
 import type { ProjectListSort } from '../utils/projectTree';
 import type { IssueListSort } from '../utils/issueSort';
+import type { DisplaySort } from '../utils/displaySort';
 import { type ComboboxOption } from './Combobox';
 import SavedSearchDropdown from './SavedSearchDropdown';
 import DateRangeSpecify, { type DateRangeSpecifyValue } from './DateRangeSpecify';
@@ -36,8 +37,10 @@ interface ProjectListFilterPanelProps {
   onNewProjectClick: () => void;
   onSortClick?: () => void;
   onIssueSortClick?: () => void;
+  onDisplaySortClick?: () => void;
   listSort: ProjectListSort[];
   issueSort: IssueListSort[];
+  displaySort: DisplaySort[];
   activeSavedSearchId: number | null;
   onLoadSavedSearch: (search: SavedSearch) => void;
   savedSearches: SavedSearch[];
@@ -72,8 +75,10 @@ export default function ProjectListFilterPanel({
   onNewProjectClick,
   onSortClick,
   onIssueSortClick,
+  onDisplaySortClick,
   listSort,
   issueSort,
+  displaySort,
   activeSavedSearchId,
   onLoadSavedSearch,
   savedSearches,
@@ -193,6 +198,7 @@ export default function ProjectListFilterPanel({
     timeRecordFilterUserIds: showTimeFields ? timeFromFormula.filterUserIds : [],
     listSort,
     issueSort,
+    displaySort,
   };
 
   return (
@@ -245,10 +251,11 @@ export default function ProjectListFilterPanel({
           </div>
         </FilterRow>
 
-        {((viewMode === 'list' || viewMode === 'gantt' || viewMode === 'time') && onSortClick) ||
-        (showTicketFilters && onIssueSortClick) ? (
+        {((viewMode === 'list' && onSortClick) ||
+          ((viewMode === 'gantt' || viewMode === 'time') && onDisplaySortClick) ||
+          (viewMode === 'kanban' && onIssueSortClick)) ? (
           <FilterRow label="並び替え">
-            {(viewMode === 'list' || viewMode === 'gantt' || viewMode === 'time') && onSortClick && (
+            {viewMode === 'list' && onSortClick && (
               <button
                 type="button"
                 onClick={onSortClick}
@@ -258,7 +265,17 @@ export default function ProjectListFilterPanel({
                 プロジェクト
               </button>
             )}
-            {showTicketFilters && onIssueSortClick && (
+            {(viewMode === 'gantt' || viewMode === 'time') && onDisplaySortClick && (
+              <button
+                type="button"
+                onClick={onDisplaySortClick}
+                className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 min-h-[32px] whitespace-nowrap shrink-0"
+              >
+                <ArrowUpDown size={12} />
+                並び替え
+              </button>
+            )}
+            {viewMode === 'kanban' && onIssueSortClick && (
               <button
                 type="button"
                 onClick={onIssueSortClick}

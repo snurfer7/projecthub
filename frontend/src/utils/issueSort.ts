@@ -137,7 +137,7 @@ function compareBySortKey(a: Issue, b: Issue, sort: IssueListSort): number {
   return cmp * dir;
 }
 
-function compareIssuesBySorts(a: Issue, b: Issue, sorts: IssueListSort[]): number {
+export function compareIssuesBySorts(a: Issue, b: Issue, sorts: IssueListSort[]): number {
   for (const sort of sorts) {
     const cmp = compareBySortKey(a, b, sort);
     if (cmp !== 0) return cmp;
