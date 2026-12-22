@@ -46,9 +46,9 @@ const TREE_MENU: TreeItem[] = [
     children: [
       { label: '商談', path: '/deals', icon: Handshake, key: 'deals' },
       { label: '連絡先', path: '/contacts', icon: Contact, key: 'contacts' },
-      { label: '一斉メール配信', path: '/bulk-emails', icon: Mail, key: 'bulk-emails' },
       { label: '協会', path: '/associations', icon: Users, key: 'associations' },
       { label: '法人格', path: '/legal-entity-statuses', icon: Database, key: 'legal-entity-statuses' },
+      { label: '一斉メール配信', path: '/bulk-emails', icon: Mail, key: 'bulk-emails' },
     ],
   },
   {

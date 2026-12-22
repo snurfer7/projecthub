@@ -61,7 +61,7 @@
 
 - サイドメニューは **権限設定の `canUse`** と `user.show*Menu` の両方を満たす場合に表示。
   - プロジェクト: `projects` の canUse + `showProjectsMenu`
-  - 企業・商談・連絡先・一斉メール配信・協会・法人格: 各対応コードの canUse + `showCompanyMenu`
+  - 企業・商談・連絡先・協会・法人格・一斉メール配信: 各対応コードの canUse + `showCompanyMenu`。企業配下の並びは 商談 / 連絡先 / 協会 / 法人格 / 一斉メール配信
   - 管理: `admin` の canUse + `showAdminMenu`
 - ルートアクセス: 対応 feature の `canUse` が false の場合は `/` へリダイレクト。
 - 新規/編集/削除ボタン: 対応 feature の `canInput` で制御。
