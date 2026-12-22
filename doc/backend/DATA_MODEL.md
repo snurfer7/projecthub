@@ -110,7 +110,7 @@
 | `admin.groups.fields.childGroups` | 子グループ | field | `admin.groups` |
 | `companies.activities.fields.location` | 拠点 | field | `companies.activities` |
 | `companies.fields.transactionTypes` | 取引区分 | field | `companies`（`isSales` / `isPurchase` をまとめて制御） |
-| `bulk-emails` | 一斉メール配信 | feature | （トップレベル。履歴・送信） |
+| `bulk-emails` | 一斉メール配信 | feature | （トップレベル。履歴・送信。カタログ上の位置は `legal-entity-statuses` の直後） |
 | `bulk-emails.templates` | テンプレート | feature | `bulk-emails` |
 
 ## クライアントとの整合

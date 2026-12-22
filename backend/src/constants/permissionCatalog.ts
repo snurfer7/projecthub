@@ -112,16 +112,16 @@ export const PERMISSION_CATALOG: PermissionCatalogEntry[] = [
   },
   { code: 'deals', name: '商談一覧', position: 21 },
   { code: 'contacts', name: '連絡先一覧', position: 22 },
+  { code: 'associations', name: '協会', position: 23 },
+  { code: 'legal-entity-statuses', name: '法人格', position: 24 },
   {
     code: 'bulk-emails',
     name: '一斉メール配信',
-    position: 23,
+    position: 25,
     children: [
       { code: 'bulk-emails.templates', name: 'テンプレート', position: 0 },
     ],
   },
-  { code: 'associations', name: '協会', position: 24 },
-  { code: 'legal-entity-statuses', name: '法人格', position: 25 },
   {
     code: 'admin',
     name: '管理',
