@@ -184,13 +184,47 @@ function contactSearchWhere(q: string): Prisma.ContactWhereInput {
   };
 }
 
-function buildContactListWhere(companyId: string | undefined, q: string): Prisma.ContactWhereInput {
+function contactHasEmailWhere(): Prisma.ContactWhereInput {
+  const emailPresent: Prisma.ContactDetailWhereInput = {
+    AND: [{ email: { not: null } }, { NOT: { email: '' } }],
+  };
+  return {
+    OR: [
+      {
+        AND: [
+          { details: { some: { isPrimary: true } } },
+          { details: { some: { isPrimary: true, ...emailPresent } } },
+        ],
+      },
+      {
+        AND: [
+          { details: { none: { isPrimary: true } } },
+          { details: { some: emailPresent } },
+        ],
+      },
+    ],
+  };
+}
+
+function parseHasEmailQuery(raw: unknown): boolean {
+  const v = String(raw ?? '').trim().toLowerCase();
+  return v === 'true' || v === '1';
+}
+
+function buildContactListWhere(
+  companyId: string | undefined,
+  q: string,
+  hasEmail = false,
+): Prisma.ContactWhereInput {
   const parts: Prisma.ContactWhereInput[] = [];
   if (companyId) {
     parts.push({ companyId: Number(companyId) });
   }
   if (q) {
     parts.push(contactSearchWhere(q));
+  }
+  if (hasEmail) {
+    parts.push(contactHasEmailWhere());
   }
   if (parts.length === 0) return {};
   if (parts.length === 1) return parts[0];
@@ -207,9 +241,11 @@ router.get('/contacts', async (req: AuthRequest, res: Response) => {
     const usePagination =
       pageRaw !== undefined && pageRaw !== null && String(pageRaw).trim() !== '';
 
+    const hasEmail = parseHasEmailQuery(req.query.hasEmail);
     const where = buildContactListWhere(
       companyId !== undefined && companyId !== null ? String(companyId) : undefined,
       '',
+      hasEmail,
     );
 
     if (!usePagination) {
@@ -229,6 +265,7 @@ router.get('/contacts', async (req: AuthRequest, res: Response) => {
     const paginatedWhere = buildContactListWhere(
       companyId !== undefined && companyId !== null ? String(companyId) : undefined,
       q,
+      hasEmail,
     );
 
     const [total, items] = await Promise.all([

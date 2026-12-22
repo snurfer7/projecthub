@@ -25,7 +25,7 @@ Backend の [API_SPEC.md](../backend/API_SPEC.md) に合わせた対応一覧。
 - **Admin**: `GET api/admin/legal-entity-statuses`（法人区分一覧。会社作成・編集時の選択肢に利用）
 - **企業統合**: `POST api/companies/{id}/merge`（Body: `{ targetCompanyId }`）— `{id}`（統合元）を `targetCompanyId`（統合先）に統合する。統合元の拠点・連絡先・商談・活動・コメント・Wiki・関連付けが統合先に付け替えられ、統合元は削除される。レスポンス `200 { mergedIntoId, message }`。**不可逆操作**。権限 `companies.merge` input（403 の場合はエラー表示）。400: 同一ID指定・パラメータ不正。404: 企業が存在しない。
 - **CRM**: `GET api/crm/contacts`（Query: companyId）, `POST api/crm/contacts`, `GET api/crm/deals`（Query: companyId）, `POST api/crm/deals`, `GET api/crm/activities`（Query: companyId）, `POST api/crm/activities`
-  - `GET api/crm/contacts` / `GET api/crm/deals` は `page` を指定するとページング応答 `{ items, total, page, pageSize, totalPages }` を返す（`pageSize` 省略時 50、`q` で氏名・企業名等を部分一致検索、`companyId` 省略で全社横断）。`page` 未指定時は従来通り配列（企業詳細タブ用）。全社横断一覧（`ContactsListScreen`/`DealsListScreen`）はページング版を使用し、企業詳細タブは既存の配列版を使用する。
+  - `GET api/crm/contacts` / `GET api/crm/deals` は `page` を指定するとページング応答 `{ items, total, page, pageSize, totalPages }` を返す（`pageSize` 省略時 50、`q` で氏名・企業名等を部分一致検索、`companyId` 省略で全社横断）。`GET api/crm/contacts` は Query `hasEmail=true` で送信可能なメールがある連絡先のみに絞れる（省略時は全件）。`page` 未指定時は従来通り配列（企業詳細タブ用）。全社横断一覧（`ContactsListScreen`/`DealsListScreen`）はページング版を使用し、企業詳細タブは既存の配列版を使用する。
   - ページング版の `ContactDto`/`DealDto` は `company: { id, name }` を含む（全社横断一覧での企業名表示用）。`DealDto` はさらに `contact`（`{id, firstName, lastName}`）、`assignedTo`（`UserRefDto`）を含む。
   - `GET api/crm/deals` は権限 `deals` use が必要（403 の場合はエラー表示）。
 - **Wiki（プロジェクト）**: `GET api/wiki/project/{projectId}`（一覧）, `GET api/wiki/{pageId}`（ページ取得）

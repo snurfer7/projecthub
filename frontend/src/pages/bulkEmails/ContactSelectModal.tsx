@@ -22,6 +22,7 @@ export default function ContactSelectModal({ isOpen, onClose, selected, onConfir
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(false);
   const [draft, setDraft] = useState<Map<number, Contact>>(new Map());
+  const [showWithoutEmail, setShowWithoutEmail] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -31,6 +32,7 @@ export default function ContactSelectModal({ isOpen, onClose, selected, onConfir
     setSearchQuery('');
     setQ('');
     setPage(1);
+    setShowWithoutEmail(false);
   }, [isOpen, selected]);
 
   useEffect(() => {
@@ -47,7 +49,12 @@ export default function ContactSelectModal({ isOpen, onClose, selected, onConfir
     setLoading(true);
     api
       .get<PaginatedContactsResponse>('/crm/contacts', {
-        params: { page, pageSize, ...(q ? { q } : {}) },
+        params: {
+          page,
+          pageSize,
+          ...(q ? { q } : {}),
+          ...(!showWithoutEmail ? { hasEmail: true } : {}),
+        },
       })
       .then((res) => {
         setItems(res.data.items);
@@ -60,13 +67,14 @@ export default function ContactSelectModal({ isOpen, onClose, selected, onConfir
         setTotalPages(1);
       })
       .finally(() => setLoading(false));
-  }, [isOpen, page, pageSize, q]);
+  }, [isOpen, page, pageSize, q, showWithoutEmail]);
 
   useEffect(() => {
     load();
   }, [load]);
 
   const toggle = (contact: Contact) => {
+    if (!primaryEmail(contact) && !draft.has(contact.id)) return;
     setDraft((prev) => {
       const next = new Map(prev);
       if (next.has(contact.id)) next.delete(contact.id);
@@ -88,7 +96,7 @@ export default function ContactSelectModal({ isOpen, onClose, selected, onConfir
         </button>
         <button
           type="button"
-          onClick={() => onConfirm([...draft.values()])}
+          onClick={() => onConfirm([...draft.values()].filter((c) => primaryEmail(c)))}
           className="bg-sky-600 text-white px-4 py-2 rounded-md text-sm hover:bg-sky-700"
         >
           選択を確定
@@ -139,20 +147,33 @@ export default function ContactSelectModal({ isOpen, onClose, selected, onConfir
               ) : (
                 items.map((c) => {
                   const email = primaryEmail(c);
+                  const selectable = Boolean(email);
                   const locationName = primaryLocationName(c);
                   const checked = draft.has(c.id);
                   return (
                     <tr
                       key={c.id}
-                      className="hover:bg-gray-50 cursor-pointer"
-                      onClick={() => toggle(c)}
+                      className={
+                        selectable
+                          ? 'hover:bg-gray-50 cursor-pointer'
+                          : 'bg-gray-50 text-gray-400 cursor-default'
+                      }
+                      onClick={() => {
+                        if (selectable) toggle(c);
+                      }}
                     >
                       <td className="px-3 py-2">
                         <input
                           type="checkbox"
                           checked={checked}
+                          disabled={!selectable}
                           onChange={() => toggle(c)}
                           onClick={(e) => e.stopPropagation()}
+                          aria-label={
+                            selectable
+                              ? `${c.lastName} ${c.firstName} を選択`
+                              : `${c.lastName} ${c.firstName} はメール未設定のため選択できません`
+                          }
                         />
                       </td>
                       <td className="px-3 py-2 text-gray-600">
@@ -176,29 +197,43 @@ export default function ContactSelectModal({ isOpen, onClose, selected, onConfir
             </tbody>
           </table>
         </div>
-        {totalPages > 1 && (
-          <div className="flex items-center justify-end gap-2">
-            <button
-              type="button"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="px-3 py-1.5 border rounded-md text-sm disabled:opacity-40"
-            >
-              前へ
-            </button>
-            <span className="text-sm text-gray-600">
-              {page} / {totalPages}
-            </span>
-            <button
-              type="button"
-              disabled={page >= totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              className="px-3 py-1.5 border rounded-md text-sm disabled:opacity-40"
-            >
-              次へ
-            </button>
-          </div>
-        )}
+        <div className="flex items-center justify-between gap-3">
+          <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer whitespace-nowrap">
+            <input
+              type="checkbox"
+              checked={showWithoutEmail}
+              onChange={(e) => {
+                setShowWithoutEmail(e.target.checked);
+                setPage(1);
+              }}
+              className="rounded border-gray-300 text-sky-600 focus:ring-sky-500"
+            />
+            メール未設定を表示
+          </label>
+          {totalPages > 1 && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="px-3 py-1.5 border rounded-md text-sm disabled:opacity-40"
+              >
+                前へ
+              </button>
+              <span className="text-sm text-gray-600">
+                {page} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={page >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="px-3 py-1.5 border rounded-md text-sm disabled:opacity-40"
+              >
+                次へ
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </Modal>
   );
