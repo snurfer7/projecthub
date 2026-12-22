@@ -1,8 +1,9 @@
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
-import { encryptSecret } from '../src/services/emailCrypto';
+import { loadEmailCrypto } from './lib/loadEmailCrypto';
 
 const prisma = new PrismaClient();
+const { encryptSecret } = loadEmailCrypto();
 
 import { seedPermissions } from './seed-permissions';
 
