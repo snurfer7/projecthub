@@ -63,6 +63,9 @@
 - **CompanyComment** — 会社へのコメント。Attachment 可。活動のファイル用コメントの場合、API 応答に **紐づく活動**（`activityFileFor` 等、id・subject）を含め、コメント一覧から活動履歴へ辿れるようにする。
 - **CompanyWikiPage** — 会社用 Wiki。親子階層（parentId）。
 - **ContactComment** — コンタクトへのコメント。Attachment 可。
+- **BulkEmailTemplate** — 一斉メール配信用テンプレート。`name`, `subject`, `body`（テキスト。差込プレースホルダ `{{companyName}}` / `{{locationName}}` / `{{contactName}}` を含め得る）, `createdById`（User）。配信履歴から参照され得る（削除時は Campaign 側の `templateId` を null にする）。
+- **BulkEmailCampaign** — 一斉メール配信の 1 回分の配信。送信時点の `subject` / `body`（プレースホルダ付きスナップショット）, 任意の `templateId`, `status`（`sending` \| `completed` \| `partial` \| `failed`）, `createdById`, `createdAt`, `completedAt`。受付直後は `sending`。BulkEmailRecipient と関連。
+- **BulkEmailRecipient** — 配信の宛先 1 件。`campaignId`, 任意の `contactId`（連絡先削除後は null）, 送信時スナップショットの `email` / `companyName` / `locationName` / `contactName`, `status`（`pending` \| `sent` \| `failed` \| `skipped`）, `errorMessage`, `sentAt`。`companyName` は送信時点の企業表示名（法人格付き。位置「前」は `法人格　企業名`、「後」は `企業名　法人格`。法人格または位置が無いときは企業名のみ）。`locationName` は送信時点の拠点名（宛先メールに使った ContactDetail の Location.name。未設定なら空文字）。表示はスナップショットを正とする。
 
 ## プロジェクト・チケット・Wiki・工数
 
@@ -85,7 +88,7 @@
 
 - **Attachment** — 添付ファイル。project, issue, issueComment, projectComment, companyComment, contactComment のいずれかに紐づく。author, filePath, contentType, fileSize 等。
 - **HomePage** — ホームページの HTML 等コンテンツ（1 レコード想定）。
-- **SystemSetting** — システム設定（id: "default"）。startTime, endTime, managementTimes, conversionTimes に加え、**メール**: `emailTransport`（`ses` \| `smtp`）, `emailFromOverride`（任意・送信元上書き）, `smtpHost`, `smtpPort`, `smtpUser`, `smtpPasswordEnc`（暗号化済み）, `smtpSecure`（465 番相当の TLS 用）。**休日**: `holidayWeekdays`（Int[]。0=日〜6=土。該当曜日を休日とする。初期値 `[0, 6]`＝土日）, `holidays`（Json。`{ date: "YYYY-MM-DD", name: string }[]` の個別休日）, `workdays`（Json。同形式の個別出勤日。曜日休日・個別休日より優先して出勤扱い）。**通知**: `defaultNotificationChannel`（`email` \| `teams` \| `off`。新規ユーザー作成時の `User.notificationChannel` 初期値。未設定時は `email`）。チャンネル Webhook は持たない。
+- **SystemSetting** — システム設定（id: "default"）。startTime, endTime, managementTimes, conversionTimes に加え、**メール**: `emailTransport`（`ses` \| `smtp`）, `emailFromOverride`（任意・**システム通知用**送信元。アカウント作成・作業通知・テスト送信）, `bulkEmailFromOverride`（任意・**一斉配信用**送信元。未設定時は `emailFromOverride`、それも空なら環境変数 `EMAIL_FROM`）, `smtpHost`, `smtpPort`, `smtpUser`, `smtpPasswordEnc`（暗号化済み）, `smtpSecure`（465 番相当の TLS 用）。**休日**: `holidayWeekdays`（Int[]。0=日〜6=土。該当曜日を休日とする。初期値 `[0, 6]`＝土日）, `holidays`（Json。`{ date: "YYYY-MM-DD", name: string }[]` の個別休日）, `workdays`（Json。同形式の個別出勤日。曜日休日・個別休日より優先して出勤扱い）。**通知**: `defaultNotificationChannel`（`email` \| `teams` \| `off`。新規ユーザー作成時の `User.notificationChannel` 初期値。未設定時は `email`）。チャンネル Webhook は持たない。
 - **SavedSearch** — 保存済み検索条件。userId, viewMode（`list` \| `gantt` \| `kanban` \| `time`）, name（名称）, isDefault（対象 viewMode のデフォルト、1 ユーザー × 1 viewMode = 最大 1 件）, filter（JSON。searchQuery（フリーワード）・projectFormula（構造化条件のテキスト数式）・旧互換の projectFilter・issueFilter・ganttZoom・showEmptyProjects・ganttStartValue・ganttEndValue・ganttDateMode・ganttDateRelative・timeRecordStartDate・timeRecordEndDate・timeRecordFilterUserIds（ユーザー ID および `g:{groupId}`）・listSort・issueSort・displaySort を含む）, createdAt, updatedAt。User と多対多（1 ユーザーが複数保存可能）。**isDefault の一意制約はアプリ層で管理**（デフォルト設定時に同一ユーザー × viewMode の他レコードを false にする）。
 
 ### PermissionResource 追加
@@ -98,6 +101,8 @@
 | `projects.issues.fields.project` | プロジェクト | field | `projects.issues` |
 | `settings.fields.authMethod` | 認証方式 | field | `settings` |
 | `settings.fields.microsoftAccount` | Microsoft アカウント連携 | field | `settings` |
+| `admin.email-settings.fields.emailFrom` | システム通知用送信元 | field | `admin.email-settings` |
+| `admin.email-settings.fields.bulkEmailFrom` | 一斉配信用送信元 | field | `admin.email-settings` |
 | `admin.holiday-settings` | 休日設定 | feature | `admin` |
 | `admin.notification-settings` | 通知設定 | feature | `admin` |
 | `admin.statuses.fields.isClosed` | 終了 | field | `admin.statuses` |
@@ -105,6 +110,8 @@
 | `admin.groups.fields.childGroups` | 子グループ | field | `admin.groups` |
 | `companies.activities.fields.location` | 拠点 | field | `companies.activities` |
 | `companies.fields.transactionTypes` | 取引区分 | field | `companies`（`isSales` / `isPurchase` をまとめて制御） |
+| `bulk-emails` | 一斉メール配信 | feature | （トップレベル。履歴・送信） |
+| `bulk-emails.templates` | テンプレート | feature | `bulk-emails` |
 
 ## クライアントとの整合
 

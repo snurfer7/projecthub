@@ -115,6 +115,21 @@ export default function Breadcrumb() {
   } else if (pathname === '/contacts') {
     items.push({ label: '企業', path: '/companies' });
     items.push({ label: '連絡先' });
+  } else if (pathname.startsWith('/bulk-emails')) {
+    items.push({ label: '企業', path: '/companies' });
+    items.push({ label: '一斉メール配信', path: '/bulk-emails' });
+    if (pathname === '/bulk-emails/new') {
+      items.push({ label: '新規送信' });
+    } else if (pathname === '/bulk-emails/templates' || pathname.startsWith('/bulk-emails/templates/')) {
+      items.push({ label: 'テンプレート', path: '/bulk-emails/templates' });
+      if (pathname === '/bulk-emails/templates/new') {
+        items.push({ label: '作成' });
+      } else if (pathname !== '/bulk-emails/templates') {
+        items.push({ label: '編集' });
+      }
+    } else if (pathname !== '/bulk-emails') {
+      items.push({ label: '配信詳細' });
+    }
   } else if (companyMatch) {
     const cid = companyMatch.params.id!;
     items.push({ label: '企業', path: '/companies' });

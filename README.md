@@ -11,7 +11,8 @@ docker-compose down && docker-compose build && docker-compose up -d
 このコマンドで以下のサービスが起動します：
 - **PostgreSQL**: ポート 5432（ヘルスチェック後に接続可能とみなす）
 - **migrate**: 同一イメージで **`prisma migrate deploy` のみ実行して終了**（`backend` より先。ボリュームを空にした直後も `up -d` だけでスキーマが揃う）
-- **LocalStack** (S3 互換・ファイル添付 / SES モック): ポート 4566（`scripts/init-localstack.sh` で S3 バケット作成）
+- **LocalStack** (S3 互換・ファイル添付 / SES モック): ホスト側ポート 4567（コンテナ内 4566。`scripts/init-localstack.sh` で S3 バケット作成）
+- **Mailpit**（ローカル受信箱 UI）: http://localhost:8025 （SMTP はホスト 1025 / Compose 内 `mailpit:1025`）
 - **MinIO**（任意・S3 互換の別選択肢）: ポート 9000 (API) / 9001 (Console)。使う場合は `AWS_S3_ENDPOINT_URL=http://minio:9000` と MinIO 用の認証に上書き
 - **Backend**: ポート 3000（既定で LocalStack S3 にファイルを保存）
 - **Frontend**: ポート 5173
@@ -32,14 +33,16 @@ docker-compose down && docker-compose build && docker-compose up -d
 
 ### メール送信のローカルテスト方法
 
-ローカルでは **LocalStack の SES モック** に送信します。実際の受信箱には届きません。送信内容は LocalStack の履歴 API で確認します。
+ローカルでは **Mailpit** に SMTP 送信します。実際の受信箱には届きません。送信内容は Mailpit の UI で確認します。
+
+現行の SMTP 実装はホスト・ユーザー名・パスワードが必須のため、Mailpit 向けに **ダミー認証**（`mailpit` / `mailpit`）を使います。Mailpit は任意の認証情報を受け付けます。本番の SMTP 必須チェックは変えません。
 
 #### 前提
 
-- `docker-compose up -d` で LocalStack が起動していること（起動時に `noreply@projecthub.local` が自動検証される）
-- 管理画面の **メール設定** で送信方式が **SES**（既定）であること
-- Compose 内の backend は `AWS_SES_ENDPOINT_URL=http://localstack:4566`（ホストから backend を直接動かす場合は `http://localhost:4566`）
-- 送信元は環境変数 `EMAIL_FROM`（既定: `noreply@projecthub.local`）または管理画面の送信元上書き
+- `docker-compose up -d` で Mailpit が起動していること
+- Compose の backend は `LOCAL_MAILPIT=1`。起動時 seed が、未設定のメール設定を SMTP（ホスト `mailpit`、ポート `1025`、ユーザー/パスワード `mailpit`）にする
+- 管理画面で別の SMTP ホストを保存済みの場合、または Mailpit 設定後に SES へ戻した場合は seed が上書きしない
+- 送信元は管理画面で **システム通知用** と **一斉配信用** を別々に設定できる。空欄のときは環境変数 `EMAIL_FROM`（既定: `noreply@projecthub.local`）。一斉配信用が空欄のときはシステム通知用にフォールバックする
 
 #### 送信手順
 
@@ -47,21 +50,14 @@ docker-compose down && docker-compose build && docker-compose up -d
 2. どちらかでメールを送る
    - **管理 → メール設定** → 宛先を入力して「テストメール送信」
    - **管理 → ユーザー** → ユーザー新規作成、または仮登録ユーザーの「登録メール再送」（仮パスワードが更新される）
-3. UI で成功メッセージが出ること、または backend ログに `Email sent via SES to ...` が出ることを確認する
+   - **企業 → 一斉メール配信** → 新規送信（最大 1000 件。受付後は配信詳細で進捗を確認）
+3. backend ログに `Email sent via SMTP to ...` が出ることを確認する
 
 #### 送信内容の確認
 
-ブラウザで http://localhost:4566/_aws/ses を開くか、次のコマンドで履歴（宛先・件名・本文）を取得します。
+ブラウザで http://localhost:8025 を開き、宛先・件名・本文を確認します。
 
-```bash
-curl -s http://localhost:4566/_aws/ses
-```
-
-日本語が `\u30a2` のように Unicode エスケープされている場合は、次でデコードできます。
-
-```bash
-curl -s http://localhost:4566/_aws/ses | python3 -c "import sys, json; print(json.dumps(json.load(sys.stdin), indent=2, ensure_ascii=False))"
-```
+SES 経路を試す場合は、管理画面のメール設定で送信方式を **SES** に戻します。その場合の履歴は LocalStack（http://localhost:4567/_aws/ses）です。
 
 登録メールの件名は `[ProjectHub] アカウント作成のお知らせ` です。再送後は本文の仮パスワードが変わり、旧仮パスワードではログインできなくなります。
 

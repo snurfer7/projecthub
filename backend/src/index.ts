@@ -13,10 +13,12 @@ import settingsRoutes from './routes/settings';
 import ganttRoutes from './routes/gantt';
 import companyRoutes from './routes/companies';
 import crmRoutes from './routes/crm';
+import bulkEmailRoutes from './routes/bulkEmails';
 import homeRoutes from './routes/home';
 import savedSearchRoutes from './routes/savedSearches';
 import { errorHandler } from './middleware/error';
 import { syncPermissionCatalog } from './services/syncPermissionCatalog';
+import { resumeBulkEmailCampaigns } from './services/bulkEmailDispatch';
 
 
 const app = express();
@@ -38,6 +40,7 @@ app.use('/api/settings', settingsRoutes);
 app.use('/api/gantt', ganttRoutes);
 app.use('/api/companies', companyRoutes);
 app.use('/api/crm', crmRoutes);
+app.use('/api/bulk-emails', bulkEmailRoutes);
 app.use('/api/home', homeRoutes);
 app.use('/api/saved-searches', savedSearchRoutes);
 
@@ -57,5 +60,10 @@ app.listen(PORT, '0.0.0.0', async () => {
     console.log('Permission catalog synced.');
   } catch (e) {
     console.error('Permission catalog sync failed:', e);
+  }
+  try {
+    await resumeBulkEmailCampaigns();
+  } catch (e) {
+    console.error('Bulk email resume failed:', e);
   }
 });

@@ -66,28 +66,73 @@ export async function syncPermissionCatalog(): Promise<void> {
   await grantFullRolePermissionsToAllRoles();
 
   const fullAccessSet = await prisma.permissionSet.findUnique({ where: { name: '全権限' } });
-  if (!fullAccessSet) {
-    return;
-  }
-
-  const groupResources = await prisma.permissionResource.findMany({
-    where: { scope: 'group' },
-  });
-  for (const resource of groupResources) {
-    await prisma.permissionSetPermission.upsert({
-      where: {
-        permissionSetId_resourceId: {
+  if (fullAccessSet) {
+    const groupResources = await prisma.permissionResource.findMany({
+      where: { scope: 'group' },
+    });
+    for (const resource of groupResources) {
+      await prisma.permissionSetPermission.upsert({
+        where: {
+          permissionSetId_resourceId: {
+            permissionSetId: fullAccessSet.id,
+            resourceId: resource.id,
+          },
+        },
+        create: {
           permissionSetId: fullAccessSet.id,
           resourceId: resource.id,
+          canUse: true,
+          canInput: true,
         },
-      },
-      create: {
-        permissionSetId: fullAccessSet.id,
-        resourceId: resource.id,
-        canUse: true,
-        canInput: true,
-      },
-      update: { canUse: true, canInput: true },
-    });
+        update: { canUse: true, canInput: true },
+      });
+    }
+  }
+
+  await grantEmailFromFieldsToExistingEmailSettingsSets();
+}
+
+const EMAIL_FROM_FIELD_CODES = [
+  'admin.email-settings.fields.emailFrom',
+  'admin.email-settings.fields.bulkEmailFrom',
+] as const;
+
+/**
+ * 従来はメール設定 input だけで送信元を編集できた。
+ * 送信元を field 化したあと、既存の input 権限セットに新 field が無い場合だけ付与する。
+ */
+async function grantEmailFromFieldsToExistingEmailSettingsSets(): Promise<void> {
+  const parent = await prisma.permissionResource.findUnique({
+    where: { code: 'admin.email-settings' },
+  });
+  if (!parent) return;
+
+  const fields = await prisma.permissionResource.findMany({
+    where: { code: { in: [...EMAIL_FROM_FIELD_CODES] } },
+  });
+  if (fields.length === 0) return;
+
+  const parentGrants = await prisma.permissionSetPermission.findMany({
+    where: { resourceId: parent.id, canInput: true },
+  });
+
+  for (const grant of parentGrants) {
+    for (const field of fields) {
+      await prisma.permissionSetPermission.upsert({
+        where: {
+          permissionSetId_resourceId: {
+            permissionSetId: grant.permissionSetId,
+            resourceId: field.id,
+          },
+        },
+        create: {
+          permissionSetId: grant.permissionSetId,
+          resourceId: field.id,
+          canUse: true,
+          canInput: true,
+        },
+        update: {},
+      });
+    }
   }
 }

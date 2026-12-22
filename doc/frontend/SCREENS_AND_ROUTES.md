@@ -39,11 +39,17 @@
 | `/companies` | CompaniesPage | 会社一覧（API ページング・サーバー側検索。ページサイズ変更・前後ページ）。**取引区分**列（売上／仕入／売上・仕入）を表示する。検索に加え **取引区分** のマルチセレクト（売上先／仕入先。片方のみ＝当該フラグ、両方＝OR、未選択＝絞り込みなし。Query `isSales` / `isPurchase`）。検索語・ページ・件数・法人格表示・取引区分フィルタは `sessionStorage` に保持し、企業詳細から一覧へ戻った際に復元する。ヘッダー（トップバー）の「企業」をクリックしたときは当該保持を削除し条件を初期化する |
 | `/deals` | DealsPage | 商談一覧（全企業横断）。`GET /crm/deals`（`page`, `pageSize`, `q`, `status`）でサーバー側ページング・検索。ステータス絞り込みドロップダウン付き。行クリックで `/companies/:id?tab=deals` へ遷移。表示条件: `deals` canUse |
 | `/contacts` | ContactsPage | 連絡先一覧（全企業横断）。`GET /crm/contacts`（`page`, `pageSize`, `q`）でサーバー側ページング・検索。ページサイズ変更・前後ページ。一覧・**CSV 出力**とも、連絡先詳細に紐づく拠点の**郵便番号**・**住所**（都道府県・市区町村・番地・建物）、所属企業の**取引区分**（売上／仕入／売上・仕入）、および連絡先の**備考**を表示／出力する。CSV は一覧と同じ検索語 `q` を適用し、表示ページに関係なく一致する全件をページング取得して UTF-8 BOM 付き CSV でダウンロード（検索語なしのときは全件）。列は姓・名・企業・取引区分・拠点・郵便番号・住所・所属・役職・電話・メール・備考・コメント数。行クリックまたは企業名リンクで `/companies/:id?tab=contacts` へ遷移 |
+| `/bulk-emails` | BulkEmailHistoryPage | 一斉メール配信の配信履歴一覧。サイドメニュー企業配下「一斉メール配信」の入口。表示: `bulk-emails` canUse。「新規送信」（`bulk-emails` canInput）→ `/bulk-emails/new`。「テンプレート編集」（`bulk-emails.templates` canUse）→ `/bulk-emails/templates`。行クリックで配信詳細へ |
+| `/bulk-emails/new` | BulkEmailComposePage | 送信画面。テンプレート選択（任意）で件名・本文を反映、差込プレースホルダ挿入（並びは企業名 / 拠点 / 連絡先名。`{{companyName}}` / `{{locationName}}` / `{{contactName}}`）、連絡先選択モーダル（`GET /crm/contacts`）、先頭宛先でのプレビュー（`{{companyName}}` は法人格付き表示名、`{{locationName}}` は宛先メールに使った連絡先詳細の拠点名）、送信（`POST /bulk-emails`、最大 1000 件）。表示: `bulk-emails` canUse。送信: `bulk-emails` canInput。受付後は配信詳細へ遷移 |
+| `/bulk-emails/:id` | BulkEmailDetailPage | 配信詳細。件名・本文スナップショット、宛先ごとの企業名・拠点名・連絡先名・status（pending/sent/failed/skipped）。`sending` の間は詳細を再取得して進捗を更新。表示: `bulk-emails` canUse |
+| `/bulk-emails/templates` | BulkEmailTemplatesPage | テンプレート一覧。新規・編集・削除。表示: `bulk-emails.templates` canUse。CRUD: `bulk-emails.templates` canInput |
+| `/bulk-emails/templates/new` | BulkEmailTemplateFormPage | テンプレート作成。名前・件名・本文（差込ヘルプ。企業名・拠点・連絡先名）。`bulk-emails.templates` canInput |
+| `/bulk-emails/templates/:id` | BulkEmailTemplateFormPage | テンプレート編集。同上 |
 | `/companies/:id` | CompanyDetailPage | 会社詳細。クエリ `tab` に加え、`activity=<活動ID>` で活動履歴タブ内の該当行を強調、`comment=<コメントID>` でコメントタブを開き該当コメントを強調。概要タブの基本情報では、編集の左に「統合」操作（統合先企業を選ぶモーダル → API で統合元の全関連データの企業 ID を統合先へ付け替え、統合元レコード削除）がある。基本情報に**取引区分**（売上先／仕入先。両方可）を表示する。登録・編集モーダルでは取引区分をトグルグループ（売上 / 仕入 / 売上・仕入。新規・未設定は売上）で設定（field 権限 `companies.fields.transactionTypes` canInput。権限なし時は disabled）。**連絡先**タブの一覧には名前・拠点・所属・役職・電話・メール・**備考**・アクションを表示する。商談・活動履歴の**自社担当者**はプロジェクト一覧の担当者と同様、**グループ階層ツリー**見出しの下にユーザーを並べた一覧から選択する（見出しは選択不可。未所属ユーザーは「未所属」の下）。活動履歴では**拠点**（当該企業の `locations`）を登録でき、field 権限 `companies.activities.fields.location` canInput で編集制御。**活動履歴**タブでは、`projects` の canUse と canInput の両方があるとき各活動から「プロジェクトを作成」でき、件名・説明・期限・企業・拠点・先方担当者をプリフィルした登録モーダルを開く（識別子は自動生成。親プロジェクトは手動選択）。送信は `POST /api/projects`（`sourceActivityId` 付き）で作成と同時に元活動へ紐づく。商談・活動種別はプロジェクト項目に引き継がない（商談がある場合はモーダルに参照表示のみ） |
 | `/associations` | AssociationsPage | 団体マスタ |
 | `/legal-entity-statuses` | LegalEntityStatusesPage | 法人区分マスタ |
 | `/settings` | SettingsPage | 設定（パスワード・**ヘッダーメニュー・遷移先**・**認証方式**・**Microsoft アカウント連携**・**通知**）。表示: `settings` canUse。認証方式: `settings.fields.authMethod` canInput。Microsoft 連携: `settings.fields.microsoftAccount` canInput。通知の配信先・イベント種別は `settings` canUse で編集可（個別 field 権限は無い）。イベント種別は対応機能の canUse が無いグループを非表示（チケット・プロジェクト=`projects`、商談=`companies.deals` または `deals`、活動=`companies.activities`）。`authMethod === 'sso'` のときはパスワード変更 UI を非表示。`user.status === 'pending'` の場合は遷移不可。**ヘッダーメニュー・遷移先**は同一セクション: メニュー表示（プロジェクト／企業）のチェックに応じ、ログイン後遷移先（ホーム／プロジェクト／企業）をラジオのリストで選択。プロジェクト選択時は一覧／ガントチャート／カンバン／時間も選択可能（`landingPage`=`projects`/`gantt`/`kanban`/`time`）。非表示にしたメニューに対応する遷移先は選択不可（選択中ならホームへ戻す）。保存はメニュー表示と遷移先をまとめて更新 |
-| `/admin` | AdminPage | 管理（ユーザー・トラッカー・ステータス・優先度・グループ・**権限設定**・ロール・会社・法人区分・団体・**メール設定**（SES / SMTP・テスト送信）・時間設定・**休日設定**・**通知設定**等） |
+| `/admin` | AdminPage | 管理（ユーザー・トラッカー・ステータス・優先度・グループ・**権限設定**・ロール・会社・法人区分・団体・**メール設定**（SES / SMTP、システム通知用送信元と一斉配信用送信元、テスト送信。ローカル既定は Mailpit SMTP。送信元入力は `admin.email-settings.fields.emailFrom` / `admin.email-settings.fields.bulkEmailFrom` canInput）・時間設定・**休日設定**・**通知設定**等） |
 
 ### その他
 
@@ -55,7 +61,7 @@
 
 - サイドメニューは **権限設定の `canUse`** と `user.show*Menu` の両方を満たす場合に表示。
   - プロジェクト: `projects` の canUse + `showProjectsMenu`
-  - 企業・連絡先・協会・法人格: 各対応コードの canUse + `showCompanyMenu`
+  - 企業・商談・連絡先・一斉メール配信・協会・法人格: 各対応コードの canUse + `showCompanyMenu`
   - 管理: `admin` の canUse + `showAdminMenu`
 - ルートアクセス: 対応 feature の `canUse` が false の場合は `/` へリダイレクト。
 - 新規/編集/削除ボタン: 対応 feature の `canInput` で制御。

@@ -226,16 +226,17 @@ Base URL: `/api`（認証が必要なエンドポイントは `Authorization: Be
 | GET/POST/PUT/DELETE | `/associations` | 団体 | 認証 |
 | POST/DELETE | `/companies/:id/associations/:associationId` | 会社-団体紐付け | 認証 |
 | GET/PUT | `/settings/time` | 時間設定（管理時間・換算時間） | `admin.time-settings` use / input |
-| GET/PUT | `/settings/email` | メール送信設定（SES API / SMTP の切替、送信元、SMTP 接続情報）。SMTP パスワードは保存時にサーバー側で暗号化され、GET では `smtpPasswordSet` のみ返す | `admin.email-settings` use / input |
-| POST | `/settings/email/test` | テストメール送信。Body: `toEmail`（保存済み設定で 1 通送信） | `admin.email-settings` input |
+| GET/PUT | `/settings/email` | メール送信設定（SES API / SMTP の切替、システム通知用・一斉配信用の送信元、SMTP 接続情報）。SMTP パスワードは保存時にサーバー側で暗号化され、GET では `smtpPasswordSet` のみ返す。PUT で `emailFromOverride` / `bulkEmailFromOverride` を変えるときはそれぞれ field 権限 `admin.email-settings.fields.emailFrom` / `admin.email-settings.fields.bulkEmailFrom` input（未変化なら検証スキップ） | `admin.email-settings` use / input |
+| POST | `/settings/email/test` | テストメール送信。Body: `toEmail`（保存済み設定で 1 通送信。送信元はシステム通知用） | `admin.email-settings` input |
 | GET/PUT | `/settings/holidays` | 休日設定（曜日休日・個別休日・個別出勤） | `admin.holiday-settings` use / input |
 | GET/PUT | `/settings/notifications` | 新規ユーザーの既定配信先。GET/PUT Body: `{ defaultChannel: 'email' \| 'teams' \| 'off' }` | `admin.notification-settings` use / input |
 | POST | `/settings/notifications/test` | ログイン中管理者へテスト通知。Body: `{ channel: 'email' \| 'teams' }`。`teams` は `microsoftOid` 必須（未連携は 400） | `admin.notification-settings` input |
 
 **メール設定（`/settings/email`）**
 
-- **`emailTransport`**: `ses`（従来どおり AWS SDK の SES `SendEmail`）または `smtp`（SMTP 経由。Amazon SES の SMTP エンドポイント等）。
-- **`emailFromOverride`**: 空でない場合、環境変数 `EMAIL_FROM` より優先して送信元に使う。空文字でクリア。
+- **`emailTransport`**: `ses`（従来どおり AWS SDK の SES `SendEmail`）または `smtp`（SMTP 経由。Amazon SES の SMTP エンドポイント、ローカル開発の Mailpit 等）。
+- **`emailFromOverride`**: **システム通知用**送信元（アカウント作成・仮パスワード、作業通知、テスト送信）。空でない場合、環境変数 `EMAIL_FROM` より優先する。空文字でクリア。
+- **`bulkEmailFromOverride`**: **一斉配信用**送信元。空でない場合はこれを使う。空（未設定）のときは `emailFromOverride`、それも空なら `EMAIL_FROM`。空文字でクリア。
 - **SMTP 時の必須**: `smtpHost`, `smtpUser`。初回またはパスワード未保存時は `smtpPassword` が必須。以降の更新でパスワードを変えない場合は `smtpPassword` を送らない（または空）。
 - **暗号化キー**: SMTP パスワードは `EMAIL_ENCRYPTION_KEY`（64 文字 hex 推奨）または未設定時は `JWT_SECRET` から導出したキーで AES-256-GCM 暗号化して DB に保存する。
 
@@ -367,7 +368,7 @@ Base URL: `/api`（認証が必要なエンドポイントは `Authorization: Be
 
 | メソッド | パス | 概要 |
 |----------|------|------|
-| GET/POST/PUT/DELETE | `/contacts`, `/contacts/:id` | コンタクト。**GET `/contacts`**: Query `companyId`（任意）— 企業別絞り込み。Query `page` あり — ページング応答 `{ items, total, page, pageSize, totalPages }`。Query `q`（任意）— 氏名・企業名・備考・連絡先詳細（所属・役職・電話・メール・拠点名）の部分一致（大文字小文字無視）。`page` なし — 配列（ドロップダウン・企業詳細タブ用）。一覧の各 `company` は `id`, `name`, **`isSales`**, **`isPurchase`** を含む。一覧の各 `details[].location` は `id`, `name`, `postalCode`, `prefecture`, `city`, `street`, `building` を含む |
+| GET/POST/PUT/DELETE | `/contacts`, `/contacts/:id` | コンタクト。**GET `/contacts`**: Query `companyId`（任意）— 企業別絞り込み。Query `page` あり — ページング応答 `{ items, total, page, pageSize, totalPages }`。Query `q`（任意）— 氏名・企業名・備考・連絡先詳細（所属・役職・電話・メール・拠点名）の部分一致（大文字小文字無視）。`page` なし — 配列（ドロップダウン・企業詳細タブ用）。一覧の各 `company` は `id`, `name`, **`isSales`**, **`isPurchase`**, **`legalEntityStatus`**, **`legalEntityPosition`** を含む。一覧の各 `details[].location` は `id`, `name`, `postalCode`, `prefecture`, `city`, `street`, `building` を含む |
 | GET/POST/PUT/DELETE | `/contacts/:id/comments`, `/:commentId` | コンタクトコメント |
 | GET/POST/PUT/DELETE | `/deals`, `/deals/:id` | 商談。**GET `/deals`**: 権限 `deals` use。Query `companyId`（任意）・`status`（任意）・`assignedToId`（任意）・`page`（任意）— ページング応答 `{ items, total, page, pageSize, totalPages }`。Query `q`（任意）— 商談名・企業名の部分一致。`page` なし — 配列（企業詳細タブ用）。**DELETE**: 権限 `companies.deals` input |
 | GET/POST/PUT/DELETE | `/activities`, `/activities/:id` | アクティビティ。権限: GET は `companies.activities` use、POST/PUT/DELETE は `companies.activities` input。`assignedToId` は**自社担当者**（User）。`contactId` は**先方担当者**（当該企業の連絡先 Contact を選択、任意）。**`locationId`**（任意）— 当該企業の拠点。指定時は活動の `companyId` 配下であること（不一致時 400）。更新・作成で `locationId` を送る場合は field 権限 `companies.activities.fields.location` input が必要。**`projectIds`**（任意・配列）— 紐づくプロジェクト ID の一覧。POST/PUT で指定時は中間テーブルをその集合に同期（空配列で全解除）。各 ID について活動の `companyId` がそのプロジェクトの主企業または関連企業であること（不一致時 400）。**PUT は部分更新可**（`projectIds` 未指定時は既存紐づけを変更しない）。レスポンスは `assignedTo`・`contact`・`location`（`{ id, name } | null`）・**`projects`**（`{ id, name, identifier }[]`）を含む。`fileCommentId` / `fileComment` は従来どおり。**GET `/activities`**: Query `projectId`（任意）— 当該プロジェクトに紐づく活動に絞り込み。プロジェクト画面からは `GET/POST/DELETE /api/projects/:id/activities` も利用可。**DELETE `/activities/:id`**: Query `deleteLinkedComment` — `true` / `1` で紐づくファイル用会社コメントも削除（添付はカスケード）。`false` / `0` または未指定は活動のみ削除しコメントは残す |
@@ -378,6 +379,34 @@ Base URL: `/api`（認証が必要なエンドポイントは `Authorization: Be
 
 - ストレージ上は **会社コメント** 1 件に `attachments` を紐づける（`POST /api/attachments/upload` の `companyCommentId`）。UI では活動一覧・活動編集から直接ダウンロード・削除できる。`DELETE /api/attachments/:id` でファイルを消すと、会社コメント側の添付一覧からも消える（同一レコード）。
 - ファイル用コメントの紐づけは `POST /api/companies/:companyId/comments` の Body に `sourceActivityId` を指定（下記 Companies）。既に当該活動に `fileCommentId` がある場合は既存コメントを返す。
+
+---
+
+## Bulk Emails — `/api/bulk-emails`
+
+顧客連絡先への一斉メール配信。送信元は管理画面の **一斉配信用送信元**（未設定時はシステム通知用、それも空なら `EMAIL_FROM`）。件名・本文はテキストのみ。差込プレースホルダ（画面の並びは企業名 / 拠点 / 連絡先名）: `{{companyName}}`（企業の表示名。法人格がある場合は画面と同じ組み立て。位置が「前」なら `法人格　企業名`、「後」なら `企業名　法人格`。法人格または位置が無いときは `Company.name` のみ）, `{{locationName}}`（拠点名。宛先メールに使った ContactDetail の Location.name。未設定なら空文字）, `{{contactName}}`（連絡先名＝姓＋名）。未定義の `{{…}}` はそのまま残す。宛先メールは ContactDetail の primary（なければ先頭）の `email`。メール未設定は `skipped`。1 回の送信で `contactIds` は最大 **1000** 件。送信は受付後にバックグラウンドで行い、SMTP 接続の再利用と送信レート制御（既定 10 通/秒、`BULK_EMAIL_MAX_PER_SECOND` で変更可）、スロットリング時の再試行を行う。サーバー再起動時は `sending` の配信を再開する。
+
+### テンプレート — `/api/bulk-emails/templates`
+
+| メソッド | パス | 概要 | 権限 |
+|----------|------|------|------|
+| GET | `/templates` | テンプレート一覧（新しい順）。送信画面からも利用するため `bulk-emails` use または `bulk-emails.templates` use | `bulk-emails` use または `bulk-emails.templates` use |
+| POST | `/templates` | 作成。Body: `{ name, subject, body }` | `bulk-emails.templates` input |
+| GET | `/templates/:id` | 詳細 | `bulk-emails.templates` use |
+| PUT | `/templates/:id` | 更新。Body: `{ name?, subject?, body? }` | `bulk-emails.templates` input |
+| DELETE | `/templates/:id` | 削除（紐づく Campaign の `templateId` は null） | `bulk-emails.templates` input |
+
+### 配信履歴・送信
+
+| メソッド | パス | 概要 | 権限 |
+|----------|------|------|------|
+| GET | `/` | 配信履歴一覧。Query `page`（既定 1）, `pageSize`（既定 20）。応答 `{ items, total, page, pageSize, totalPages }`。各 item に id, subject, status, createdAt, completedAt, createdBy, recipientCounts（sent/failed/skipped/pending/total）, template（id, name \| null） | `bulk-emails` use |
+| GET | `/:id` | 配信詳細。件名・本文スナップショット、recipients（status・email・companyName・locationName・contactName・errorMessage・sentAt） | `bulk-emails` use |
+| POST | `/` | 送信受付。Body: `{ subject, body, contactIds: number[], templateId?: number }`。宛先解決 → Campaign（status=`sending`）/Recipient 作成 → バックグラウンド送信を開始。**202** で詳細と同形を返す。完了は詳細 GET で確認する | `bulk-emails` input |
+
+**Campaign.status**: 送信中は `sending`。完了後: 全宛先が sent または skipped のみ → `completed`。1 件以上 failed かつ 1 件以上 sent → `partial`。sent が 0 で failed あり → `failed`。全員 skipped のみ → `completed`。
+
+**エラー例**: 件名・本文・contactIds 不足 / contactIds 超過（1000）→ 400。テンプレート ID 不正 → 400。存在しない連絡先 ID → 400。
 
 ---
 

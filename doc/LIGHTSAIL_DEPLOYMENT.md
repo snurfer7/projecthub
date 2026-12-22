@@ -385,7 +385,7 @@ pm2 startup
 | 環境変数 | 役割 |
 |---|---|
 | `AWS_REGION` | SES クライアントのリージョン。検証した SES リージョンと一致させる |
-| `EMAIL_FROM` | 送信元アドレス（未設定時: `noreply@projecthub.local`）。**SES で検証済みのアドレスまたはドメイン** |
+| `EMAIL_FROM` | 送信元アドレスの既定値（未設定時: `noreply@projecthub.local`）。管理画面でシステム通知用・一斉配信用を上書きできる。**SES で検証済みのアドレスまたはドメイン** |
 | `FRONTEND_URL` | 案内メールに記載するログイン URL の基点（末尾スラッシュなし）。未設定時は `http://localhost:5173` |
 | `AWS_SES_ENDPOINT_URL` | 本番 AWS SES では **未設定**（LocalStack 等の開発用のみ指定） |
 
@@ -394,7 +394,7 @@ pm2 startup
 1. AWS コンソール → **Simple Email Service** を開く（`AWS_REGION` と同じリージョン）
 2. **Verified identities** → **Create identity** を選択
 3. 単一アドレスなら **Email address**、ドメイン全体なら **Domain** を選択
-4. 検証が **Verified** になったら、サーバーの `.env` の `EMAIL_FROM` をそのアドレスに設定する
+4. 検証が **Verified** になったら、サーバーの `.env` の `EMAIL_FROM`、または管理画面のシステム通知用／一斉配信用の送信元にそのアドレスを設定する
 
 ### 9.3 IAM に SES 送信権限を付与する
 

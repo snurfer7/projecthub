@@ -19,13 +19,17 @@
 - **Company** — id, name, 住所系（postalCode, prefecture, city, street, building）, phone, fax, website, notes, legalEntityStatusId, legalEntityStatus, legalEntityPosition, **isSales**（売上先）, **isPurchase**（仕入先）, createdAt, _count, projects, locations, contacts, associations, comments, wikiPages。
 - **PaginatedCompaniesResponse** — `GET /api/companies?page=…` 用。`items`（Company[]）, `total`, `page`, `pageSize`, `totalPages`。
 - **Association**, **LegalEntityStatus**, **Location** — 会社・団体・法人区分・拠点。
-- **Contact** — id, companyId, firstName, lastName, notes, company（一覧 GET 時は `id`, `name`, `isSales`, `isPurchase` を含み得る）, details, deals, _count。
+- **Contact** — id, companyId, firstName, lastName, notes, company（一覧 GET 時は `id`, `name`, `isSales`, `isPurchase`, `legalEntityStatus`, `legalEntityPosition` を含み得る）, details, deals, _count。
 - **PaginatedContactsResponse** — `GET /api/crm/contacts?page=…` 用。`items`（Contact[]）, `total`, `page`, `pageSize`, `totalPages`。
 - **ContactDetail** — 担当者詳細（department, position, phone, email, locationId, isPrimary）。`location` は id・name に加え郵便番号・住所系（postalCode, prefecture, city, street, building）を含み得る（連絡先一覧 GET 時）。
 - **ContactComment**, **CompanyComment** — コメント＋user, attachments。**CompanyComment** は活動のファイル用のとき `linkedActivity?: { id, subject }`（API の紐づけ活動）を含み得る。
 - **Deal** — 商談（companyId, contactId, name, amount, status, probability, expectedCloseDate, assignedToId, notes 等）。
 - **Activity** — CRM アクティビティ（`type`, subject, description, dueDate, completed, `locationId`・`location`, `contactId`・`contact`, `assignedToId`・`assignedTo`, `dealId`・`deal`, **`projects`**（`{ id, name, identifier }[]`、N:N）, **`fileCommentId`**, **`fileComment`**＝`{ id, attachments: Attachment[] } | null` 等）。`type` の標準値は [API_SPEC.md](../backend/API_SPEC.md) の Activity.type（`call`〜`claim`）を参照。
 - **CompanyWikiPage** — 会社 Wiki（title, content, parentId, position, children）。
+- **BulkEmailTemplate** — 一斉メール配信テンプレート（id, name, subject, body, createdById, createdAt, updatedAt）。
+- **BulkEmailCampaign** — 配信 1 回分（id, subject, body, templateId, status=`sending`\|`completed`\|`partial`\|`failed`, createdById, createdAt, completedAt, createdBy, template, recipients?, recipientCounts?）。
+- **BulkEmailRecipient** — 宛先（id, campaignId, contactId, email, companyName, locationName, contactName, status=`pending`\|`sent`\|`failed`\|`skipped`, errorMessage, sentAt）。
+- **PaginatedBulkEmailCampaignsResponse** — `GET /api/bulk-emails?page=…` 用。`items`, `total`, `page`, `pageSize`, `totalPages`。
 
 ## プロジェクト
 
@@ -68,8 +72,8 @@
 
 ## システム
 
-- **SystemSetting** — id, startTime, endTime, managementTimes, conversionTimes。メール関連: emailTransport（`ses` \| `smtp`）, emailFromOverride, smtpHost, smtpPort, smtpUser, smtpSecure（API の GET ではパスワードは含めず `smtpPasswordSet` を別途返す）。休日関連は `HolidaySettings` を参照。
-- **EmailSettings（API 応答）** — GET `/admin/settings/email`: emailTransport, emailFromOverride, smtpHost, smtpPort, smtpUser, smtpSecure, smtpPasswordSet。
+- **SystemSetting** — id, startTime, endTime, managementTimes, conversionTimes。メール関連: emailTransport（`ses` \| `smtp`）, emailFromOverride（システム通知用送信元）, bulkEmailFromOverride（一斉配信用送信元）, smtpHost, smtpPort, smtpUser, smtpSecure（API の GET ではパスワードは含めず `smtpPasswordSet` を別途返す）。休日関連は `HolidaySettings` を参照。
+- **EmailSettings（API 応答）** — GET `/admin/settings/email`: emailTransport, emailFromOverride, bulkEmailFromOverride, smtpHost, smtpPort, smtpUser, smtpSecure, smtpPasswordSet。
 - **HolidayDateEntry** — `{ date: string`（`YYYY-MM-DD`）, `name: string }`。
 - **HolidaySettings（API 応答）** — GET `/admin/settings/holidays`: `holidayWeekdays`（number[]、0=日〜6=土）, `holidays`（HolidayDateEntry[]）, `workdays`（HolidayDateEntry[]）。
 - **AdminNotificationSettings（API 応答）** — GET `/admin/settings/notifications`: `defaultChannel`（NotificationChannel）。

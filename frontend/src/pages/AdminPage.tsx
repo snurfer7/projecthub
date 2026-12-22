@@ -97,6 +97,7 @@ export default function AdminPage({ user }: Props) {
 
   const [emailTransport, setEmailTransport] = useState<'ses' | 'smtp'>('ses');
   const [emailFromOverride, setEmailFromOverride] = useState('');
+  const [bulkEmailFromOverride, setBulkEmailFromOverride] = useState('');
   const [smtpHost, setSmtpHost] = useState('');
   const [smtpPort, setSmtpPort] = useState('587');
   const [smtpUser, setSmtpUser] = useState('');
@@ -253,6 +254,7 @@ export default function AdminPage({ user }: Props) {
       const d = res.data;
       setEmailTransport(d.emailTransport);
       setEmailFromOverride(d.emailFromOverride ?? '');
+      setBulkEmailFromOverride(d.bulkEmailFromOverride ?? '');
       setSmtpHost(d.smtpHost ?? '');
       setSmtpPort(String(d.smtpPort ?? 587));
       setSmtpUser(d.smtpUser ?? '');
@@ -274,12 +276,17 @@ export default function AdminPage({ user }: Props) {
       setEmailError('');
       const body: Record<string, unknown> = {
         emailTransport,
-        emailFromOverride: emailFromOverride.trim() || null,
         smtpHost: smtpHost.trim() || null,
         smtpPort: Number(smtpPort) || 587,
         smtpUser: smtpUser.trim() || null,
         smtpSecure,
       };
+      if (canInputField('admin.email-settings.fields.emailFrom')) {
+        body.emailFromOverride = emailFromOverride.trim() || null;
+      }
+      if (canInputField('admin.email-settings.fields.bulkEmailFrom')) {
+        body.bulkEmailFromOverride = bulkEmailFromOverride.trim() || null;
+      }
       if (smtpPassword.trim()) {
         body.smtpPassword = smtpPassword.trim();
       }
@@ -1455,7 +1462,7 @@ export default function AdminPage({ user }: Props) {
             )}
 
             <p className="text-sm text-gray-600 mb-4">
-              Amazon SES を API 経由で使うか、SES の SMTP エンドポイント等を経由するかを選べます。送信元は SES で検証済みのアドレス（またはドメイン）に合わせてください。
+              Amazon SES を API 経由で使うか、SMTP（本番の SES SMTP、またはローカルの Mailpit）を経由するかを選べます。送信元は用途ごとに分け、利用する送信経路に合わせてください。ローカル Mailpit の確認画面は http://localhost:8025 です。
             </p>
 
             <div className="space-y-4 mb-6">
@@ -1486,12 +1493,27 @@ export default function AdminPage({ user }: Props) {
               </div>
 
               <TextInput
-                label="送信元メールアドレス（任意）"
+                label="システム通知用送信元（任意）"
                 type="email"
                 value={emailFromOverride}
                 onChange={(e) => setEmailFromOverride(e.target.value)}
                 placeholder="空欄のときはサーバーの EMAIL_FROM を使用"
+                disabled={!canInputField('admin.email-settings.fields.emailFrom')}
               />
+              <p className="text-xs text-gray-500 -mt-2">
+                アカウント作成・作業通知・テスト送信に使います。
+              </p>
+              <TextInput
+                label="一斉配信用送信元（任意）"
+                type="email"
+                value={bulkEmailFromOverride}
+                onChange={(e) => setBulkEmailFromOverride(e.target.value)}
+                placeholder="空欄のときはシステム通知用送信元を使用"
+                disabled={!canInputField('admin.email-settings.fields.bulkEmailFrom')}
+              />
+              <p className="text-xs text-gray-500 -mt-2">
+                企業への一斉メール配信に使います。空欄のときはシステム通知用、それも空欄なら EMAIL_FROM を使います。
+              </p>
 
               {emailTransport === 'smtp' && (
                 <div className="border rounded-lg p-4 bg-gray-50 space-y-4">
@@ -1545,7 +1567,7 @@ export default function AdminPage({ user }: Props) {
 
             <div className="border-t pt-6">
               <h3 className="text-sm font-semibold text-slate-800 mb-3">テストメール送信</h3>
-              <p className="text-xs text-gray-500 mb-3">保存済みの設定で 1 通送信します（先に「設定を保存」してください）。</p>
+              <p className="text-xs text-gray-500 mb-3">保存済みの設定で 1 通送信します。送信元はシステム通知用です（先に「設定を保存」してください）。</p>
               <div className="flex flex-col sm:flex-row gap-3">
                 <div className="flex-1">
                   <TextInput

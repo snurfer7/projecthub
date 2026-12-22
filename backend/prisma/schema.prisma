@@ -47,6 +47,8 @@ model User {
   timeEntries        TimeEntry[]
   wikiPages          WikiPage[]
   notificationPreferences UserNotificationPreference[]
+  bulkEmailTemplates      BulkEmailTemplate[]
+  bulkEmailCampaigns      BulkEmailCampaign[]
 
   @@map("users")
 }
@@ -548,6 +550,7 @@ model Contact {
   deals                      Deal[]
   relatedProjectAssociations ProjectRelatedCompany[]
   projects                   Project[]
+  bulkEmailRecipients        BulkEmailRecipient[]
 
   @@map("contacts")
 }
@@ -734,7 +737,10 @@ model SystemSetting {
   managementTimes    String[] @default([])
   conversionTimes    Float[]  @default([])
   emailTransport     String   @default("ses") @map("email_transport")
+  /// システム通知用送信元。空なら EMAIL_FROM
   emailFromOverride  String?  @map("email_from_override")
+  /// 一斉配信用送信元。空なら emailFromOverride → EMAIL_FROM
+  bulkEmailFromOverride String? @map("bulk_email_from_override")
   smtpHost           String?  @map("smtp_host")
   smtpPort           Int      @default(587) @map("smtp_port")
   smtpUser           String?  @map("smtp_user")
@@ -750,4 +756,52 @@ model SystemSetting {
   defaultNotificationChannel String @default("email") @map("default_notification_channel")
 
   @@map("system_settings")
+}
+
+model BulkEmailTemplate {
+  id          Int                 @id @default(autoincrement())
+  name        String
+  subject     String
+  body        String              @default("")
+  createdById Int                 @map("created_by_id")
+  createdAt   DateTime            @default(now()) @map("created_at")
+  updatedAt   DateTime            @updatedAt @map("updated_at")
+  createdBy   User                @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  campaigns   BulkEmailCampaign[]
+
+  @@map("bulk_email_templates")
+}
+
+model BulkEmailCampaign {
+  id          Int                  @id @default(autoincrement())
+  subject     String
+  body        String               @default("")
+  templateId  Int?                 @map("template_id")
+  status      String               @default("completed")
+  createdById Int                  @map("created_by_id")
+  createdAt   DateTime             @default(now()) @map("created_at")
+  completedAt DateTime?            @map("completed_at")
+  createdBy   User                 @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  template    BulkEmailTemplate?   @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  recipients  BulkEmailRecipient[]
+
+  @@map("bulk_email_campaigns")
+}
+
+model BulkEmailRecipient {
+  id          Int               @id @default(autoincrement())
+  campaignId  Int               @map("campaign_id")
+  contactId   Int?              @map("contact_id")
+  email       String            @default("")
+  companyName String            @default("") @map("company_name")
+  contactName String            @default("") @map("contact_name")
+  locationName String           @default("") @map("location_name")
+  status      String            @default("pending")
+  errorMessage String?          @map("error_message")
+  sentAt      DateTime?         @map("sent_at")
+  campaign    BulkEmailCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  contact     Contact?          @relation(fields: [contactId], references: [id], onDelete: SetNull)
+
+  @@index([campaignId])
+  @@map("bulk_email_recipients")
 }

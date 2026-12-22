@@ -1451,11 +1451,22 @@ router.put('/settings/time', requirePermission('admin.time-settings', 'input'), 
   }
 });
 
+const EMAIL_FROM_FIELD_PERMS = {
+  emailFromOverride: 'admin.email-settings.fields.emailFrom',
+  bulkEmailFromOverride: 'admin.email-settings.fields.bulkEmailFrom',
+} as const;
+
+function normalizeOptionalEmailFrom(raw: unknown): string | null {
+  if (raw === '' || raw === null || raw === undefined) return null;
+  return String(raw).trim() || null;
+}
+
 function emailSettingsDto(row: Awaited<ReturnType<typeof prisma.systemSetting.findUnique>>) {
   if (!row) {
     return {
       emailTransport: 'ses' as const,
       emailFromOverride: null as string | null,
+      bulkEmailFromOverride: null as string | null,
       smtpHost: null as string | null,
       smtpPort: 587,
       smtpUser: null as string | null,
@@ -1466,6 +1477,7 @@ function emailSettingsDto(row: Awaited<ReturnType<typeof prisma.systemSetting.fi
   return {
     emailTransport: row.emailTransport === 'smtp' ? ('smtp' as const) : ('ses' as const),
     emailFromOverride: row.emailFromOverride,
+    bulkEmailFromOverride: row.bulkEmailFromOverride,
     smtpHost: row.smtpHost,
     smtpPort: row.smtpPort,
     smtpUser: row.smtpUser,
@@ -1490,6 +1502,7 @@ router.put('/settings/email', requirePermission('admin.email-settings', 'input')
     const {
       emailTransport,
       emailFromOverride: rawFrom,
+      bulkEmailFromOverride: rawBulkFrom,
       smtpHost,
       smtpPort,
       smtpUser,
@@ -1502,10 +1515,20 @@ router.put('/settings/email', requirePermission('admin.email-settings', 'input')
       return;
     }
 
-    const emailFromOverride =
-      rawFrom === '' || rawFrom === null || rawFrom === undefined
-        ? null
-        : String(rawFrom).trim() || null;
+    const emailFromOverride = normalizeOptionalEmailFrom(rawFrom);
+    const bulkEmailFromOverride = normalizeOptionalEmailFrom(rawBulkFrom);
+
+    const fieldBody: Record<string, unknown> = {};
+    if (rawFrom !== undefined) fieldBody.emailFromOverride = emailFromOverride;
+    if (rawBulkFrom !== undefined) fieldBody.bulkEmailFromOverride = bulkEmailFromOverride;
+    const denied = assertFieldPermissions(req.permissions!, fieldBody, EMAIL_FROM_FIELD_PERMS, {
+      emailFromOverride: existing?.emailFromOverride ?? null,
+      bulkEmailFromOverride: existing?.bulkEmailFromOverride ?? null,
+    });
+    if (denied) {
+      res.status(403).json({ error: '権限がありません', code: denied });
+      return;
+    }
 
     const smtpHostNorm =
       smtpHost === '' || smtpHost === null || smtpHost === undefined
@@ -1536,7 +1559,9 @@ router.put('/settings/email', requirePermission('admin.email-settings', 'input')
 
     const updatePayload = {
       emailTransport,
-      emailFromOverride,
+      emailFromOverride: rawFrom !== undefined ? emailFromOverride : (existing?.emailFromOverride ?? null),
+      bulkEmailFromOverride:
+        rawBulkFrom !== undefined ? bulkEmailFromOverride : (existing?.bulkEmailFromOverride ?? null),
       smtpHost: smtpHostNorm,
       smtpPort: port,
       smtpUser: smtpUserNorm,

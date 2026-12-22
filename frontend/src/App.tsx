@@ -29,6 +29,11 @@ const CompaniesPage = lazy(() => import('./pages/CompaniesPage'));
 const CompanyDetailPage = lazy(() => import('./pages/CompanyDetailPage'));
 const ContactsPage = lazy(() => import('./pages/ContactsPage'));
 const DealsPage = lazy(() => import('./pages/DealsPage'));
+const BulkEmailHistoryPage = lazy(() => import('./pages/bulkEmails/BulkEmailHistoryPage'));
+const BulkEmailComposePage = lazy(() => import('./pages/bulkEmails/BulkEmailComposePage'));
+const BulkEmailDetailPage = lazy(() => import('./pages/bulkEmails/BulkEmailDetailPage'));
+const BulkEmailTemplatesPage = lazy(() => import('./pages/bulkEmails/BulkEmailTemplatesPage'));
+const BulkEmailTemplateFormPage = lazy(() => import('./pages/bulkEmails/BulkEmailTemplateFormPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const AssociationsPage = lazy(() => import('./pages/AssociationsPage'));
 const LegalEntityStatusesPage = lazy(() => import('./pages/LegalEntityStatusesPage'));
@@ -101,6 +106,12 @@ function App() {
           <Route path="/companies/:id" element={<PermissionRoute code="companies" permissions={user.permissions}><CompanyDetailPage /></PermissionRoute>} />
           <Route path="/deals" element={<PermissionRoute code="deals" permissions={user.permissions}><DealsPage /></PermissionRoute>} />
           <Route path="/contacts" element={<PermissionRoute code="contacts" permissions={user.permissions}><ContactsPage /></PermissionRoute>} />
+          <Route path="/bulk-emails" element={<PermissionRoute code="bulk-emails" permissions={user.permissions}><BulkEmailHistoryPage /></PermissionRoute>} />
+          <Route path="/bulk-emails/new" element={<PermissionRoute code="bulk-emails" permissions={user.permissions}><BulkEmailComposePage /></PermissionRoute>} />
+          <Route path="/bulk-emails/templates" element={<PermissionRoute code="bulk-emails.templates" permissions={user.permissions}><BulkEmailTemplatesPage /></PermissionRoute>} />
+          <Route path="/bulk-emails/templates/new" element={<PermissionRoute code="bulk-emails.templates" permissions={user.permissions}><BulkEmailTemplateFormPage /></PermissionRoute>} />
+          <Route path="/bulk-emails/templates/:id" element={<PermissionRoute code="bulk-emails.templates" permissions={user.permissions}><BulkEmailTemplateFormPage /></PermissionRoute>} />
+          <Route path="/bulk-emails/:id" element={<PermissionRoute code="bulk-emails" permissions={user.permissions}><BulkEmailDetailPage /></PermissionRoute>} />
           <Route path="/settings" element={<PermissionRoute code="settings" permissions={user.permissions}><SettingsPage user={user} refreshUser={refreshUser} /></PermissionRoute>} />
           <Route path="/admin" element={<PermissionRoute code="admin" permissions={user.permissions}><AdminPage user={user} /></PermissionRoute>} />
           <Route path="*" element={<Navigate to="/" />} />

@@ -112,8 +112,16 @@ export const PERMISSION_CATALOG: PermissionCatalogEntry[] = [
   },
   { code: 'deals', name: '商談一覧', position: 21 },
   { code: 'contacts', name: '連絡先一覧', position: 22 },
-  { code: 'associations', name: '協会', position: 23 },
-  { code: 'legal-entity-statuses', name: '法人格', position: 24 },
+  {
+    code: 'bulk-emails',
+    name: '一斉メール配信',
+    position: 23,
+    children: [
+      { code: 'bulk-emails.templates', name: 'テンプレート', position: 0 },
+    ],
+  },
+  { code: 'associations', name: '協会', position: 24 },
+  { code: 'legal-entity-statuses', name: '法人格', position: 25 },
   {
     code: 'admin',
     name: '管理',
@@ -142,7 +150,15 @@ export const PERMISSION_CATALOG: PermissionCatalogEntry[] = [
       },
       { code: 'admin.priorities', name: '優先度', position: 6 },
       { code: 'admin.time-settings', name: '時間設定', position: 7 },
-      { code: 'admin.email-settings', name: 'メール設定', position: 8 },
+      {
+        code: 'admin.email-settings',
+        name: 'メール設定',
+        position: 8,
+        children: [
+          { code: 'admin.email-settings.fields.emailFrom', name: 'システム通知用送信元', resourceType: 'field', position: 0 },
+          { code: 'admin.email-settings.fields.bulkEmailFrom', name: '一斉配信用送信元', resourceType: 'field', position: 1 },
+        ],
+      },
       { code: 'admin.holiday-settings', name: '休日設定', position: 9 },
       { code: 'admin.notification-settings', name: '通知設定', position: 10 },
     ],

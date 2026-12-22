@@ -38,6 +38,7 @@ PostgreSQL + Prisma で永続化し、JWT で認証する。
 | `/api/gantt` | gantt.ts | ガント用データ（プロジェクト単位・全体） |
 | `/api/companies` | companies.ts | 会社の CRUD・コメント・Wiki・拠点・団体紐付け（認証済みユーザーで利用可能） |
 | `/api/crm` | crm.ts | コンタクト・ Deal・Activity CRUD、コメント |
+| `/api/bulk-emails` | bulkEmails.ts | 一斉メール配信（テンプレート CRUD・配信・履歴） |
 | `/api/home` | home.ts | ホームページコンテンツ |
 | `/api/settings` | settings.ts | 個人向けカレンダー参照（営業時間・休日）・作業通知の配信先／種別 |
 
@@ -90,7 +91,7 @@ PostgreSQL + Prisma で永続化し、JWT で認証する。
 - **全体配信先**（ユーザー単位）: `email` / `teams` / `off`
 - **イベント種別** ON/OFF（行なしはカタログ初期値）
 - `off` または種別 OFF、および操作者自身は送らない。`pending` / `inactive` も除外
-- `email` → 既存 SES/SMTP。`teams` かつ `microsoftOid` ありかつ Microsoft 設定済み → Bot の 1:1 チャット。未連携または Microsoft 未設定 → メールへフォールバック。送信 API エラー時は再送しない
+- `email` → 既存 SES/SMTP。送信元はシステム通知用（`emailFromOverride`、未設定時は `EMAIL_FROM`）。一斉メール配信は別の送信元 `bulkEmailFromOverride` を使う。`teams` かつ `microsoftOid` ありかつ Microsoft 設定済み → Bot の 1:1 チャット。未連携または Microsoft 未設定 → メールへフォールバック。送信 API エラー時は再送しない
 
 ## ヘルスチェック
 

@@ -77,6 +77,9 @@ services:
       # SES Configuration
       AWS_SES_ENDPOINT_URL: ${AWS_SES_ENDPOINT_URL:-http://localstack:4566}
       EMAIL_FROM: ${EMAIL_FROM:-noreply@projecthub.local}
+      # ローカルは Mailpit へ SMTP 送信し、UI で受信確認する
+      LOCAL_MAILPIT: ${LOCAL_MAILPIT:-1}
+      BULK_EMAIL_MAX_PER_SECOND: ${BULK_EMAIL_MAX_PER_SECOND:-10}
       # Microsoft 365 SSO（任意。.env で上書き）
       MICROSOFT_TENANT_ID: ${MICROSOFT_TENANT_ID:-}
       MICROSOFT_CLIENT_ID: ${MICROSOFT_CLIENT_ID:-}
@@ -96,6 +99,8 @@ services:
       migrate:
         condition: service_completed_successfully
       localstack:
+        condition: service_started
+      mailpit:
         condition: service_started
 
   frontend:
@@ -123,6 +128,17 @@ services:
     volumes:
       - localstack_data:/var/lib/localstack
       - ./scripts/init-localstack.sh:/etc/localstack/init/ready.d/init-localstack.sh
+
+  # Local mail catcher (UI: http://localhost:8025, SMTP: 1025)
+  mailpit:
+    image: axllent/mailpit:v1.21.8
+    ports:
+      - "8025:8025"
+      - "1025:1025"
+    environment:
+      TZ: Asia/Tokyo
+      MP_SMTP_AUTH_ACCEPT_ANY: 1
+      MP_SMTP_AUTH_ALLOW_INSECURE: 1
 
 volumes:
   postgres_data:

@@ -1,9 +1,63 @@
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
+import { encryptSecret } from '../src/services/emailCrypto';
 
 const prisma = new PrismaClient();
 
 import { seedPermissions } from './seed-permissions';
+
+const MAILPIT_SMTP_HOST = 'mailpit';
+const MAILPIT_SMTP_PORT = 1025;
+const MAILPIT_DUMMY_USER = 'mailpit';
+const MAILPIT_DUMMY_PASSWORD = 'mailpit';
+
+/**
+ * ローカル Docker では Mailpit 向け SMTP を初期投入する。
+ * 既に別ホストの SMTP、または Mailpit 設定後に SES へ戻した場合は上書きしない。
+ */
+async function seedLocalMailpit() {
+  if (process.env.LOCAL_MAILPIT !== '1') return;
+
+  const row = await prisma.systemSetting.findUnique({ where: { id: 'default' } });
+  if (row?.emailTransport === 'smtp' && row.smtpHost && row.smtpHost !== MAILPIT_SMTP_HOST) {
+    return;
+  }
+  if (row?.emailTransport === 'ses' && row.smtpHost === MAILPIT_SMTP_HOST) {
+    return;
+  }
+  if (
+    row?.emailTransport === 'smtp' &&
+    row.smtpHost === MAILPIT_SMTP_HOST &&
+    row.smtpPort === MAILPIT_SMTP_PORT &&
+    row.smtpUser === MAILPIT_DUMMY_USER &&
+    row.smtpPasswordEnc
+  ) {
+    return;
+  }
+
+  const smtpPasswordEnc = encryptSecret(MAILPIT_DUMMY_PASSWORD);
+  await prisma.systemSetting.upsert({
+    where: { id: 'default' },
+    create: {
+      id: 'default',
+      emailTransport: 'smtp',
+      smtpHost: MAILPIT_SMTP_HOST,
+      smtpPort: MAILPIT_SMTP_PORT,
+      smtpUser: MAILPIT_DUMMY_USER,
+      smtpPasswordEnc,
+      smtpSecure: false,
+    },
+    update: {
+      emailTransport: 'smtp',
+      smtpHost: MAILPIT_SMTP_HOST,
+      smtpPort: MAILPIT_SMTP_PORT,
+      smtpUser: MAILPIT_DUMMY_USER,
+      smtpPasswordEnc,
+      smtpSecure: false,
+    },
+  });
+  console.log('Seeded local Mailpit SMTP settings (dummy auth: mailpit / mailpit)');
+}
 
 async function main() {
   // ensure admin user exists
@@ -96,6 +150,7 @@ async function main() {
     console.log('Seeded default legal entity statuses');
   }
 
+  await seedLocalMailpit();
   await seedPermissions();
 
   console.log('Seed data check complete');

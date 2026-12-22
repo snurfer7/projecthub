@@ -29,6 +29,15 @@ function resolveFromAddress(emailFromOverride: string | null | undefined): strin
   return ENV_EMAIL_FROM;
 }
 
+function resolveBulkFromAddress(
+  bulkEmailFromOverride: string | null | undefined,
+  emailFromOverride: string | null | undefined
+): string {
+  const bulk = bulkEmailFromOverride?.trim();
+  if (bulk) return bulk;
+  return resolveFromAddress(emailFromOverride);
+}
+
 async function loadSettingsRow() {
   return prisma.systemSetting.findUnique({ where: { id: "default" } });
 }
@@ -39,43 +48,24 @@ export type MailPayload = {
   text: string;
 };
 
-export async function sendMailMessage(payload: MailPayload): Promise<void> {
-  const row = await loadSettingsRow();
-  const from = resolveFromAddress(row?.emailFromOverride);
-  const transport = row?.emailTransport === "smtp" ? "smtp" : "ses";
-
-  if (transport === "smtp") {
-    if (!row?.smtpHost?.trim() || !row?.smtpUser?.trim()) {
-      throw new Error("SMTP が未設定です（管理画面のメール設定を確認してください）");
-    }
-    if (!row.smtpPasswordEnc) {
-      throw new Error("SMTP パスワードが保存されていません");
-    }
-    let pass: string;
-    try {
-      pass = decryptSecret(row.smtpPasswordEnc);
-    } catch (e) {
-      console.error("SMTP password decrypt failed:", e);
-      throw new Error(
-        "SMTP パスワードの復号に失敗しました。EMAIL_ENCRYPTION_KEY または JWT_SECRET を設定変更した場合は、パスワードを再入力して保存してください。"
-      );
-    }
-    const transporter = nodemailer.createTransport({
-      host: row.smtpHost.trim(),
-      port: row.smtpPort ?? 587,
-      secure: row.smtpSecure === true,
-      auth: { user: row.smtpUser.trim(), pass },
-    });
-    await transporter.sendMail({
-      from,
-      to: payload.to,
-      subject: payload.subject,
-      text: payload.text,
-    });
-    console.log(`Email sent via SMTP to ${payload.to}`);
-    return;
+async function resolveSmtpAuth(row: NonNullable<Awaited<ReturnType<typeof loadSettingsRow>>>) {
+  if (!row.smtpHost?.trim() || !row.smtpUser?.trim()) {
+    throw new Error("SMTP が未設定です（管理画面のメール設定を確認してください）");
   }
+  if (!row.smtpPasswordEnc) {
+    throw new Error("SMTP パスワードが保存されていません");
+  }
+  try {
+    return decryptSecret(row.smtpPasswordEnc);
+  } catch (e) {
+    console.error("SMTP password decrypt failed:", e);
+    throw new Error(
+      "SMTP パスワードの復号に失敗しました。EMAIL_ENCRYPTION_KEY または JWT_SECRET を設定変更した場合は、パスワードを再入力して保存してください。"
+    );
+  }
+}
 
+async function sendViaSes(from: string, payload: MailPayload): Promise<void> {
   const params = {
     Destination: { ToAddresses: [payload.to] },
     Message: {
@@ -89,6 +79,84 @@ export async function sendMailMessage(payload: MailPayload): Promise<void> {
   const command = new SendEmailCommand(params);
   const response = await sesClient.send(command);
   console.log(`Email sent via SES to ${payload.to}. MessageId: ${response.MessageId}`);
+}
+
+export async function sendMailMessage(payload: MailPayload): Promise<void> {
+  const row = await loadSettingsRow();
+  const from = resolveFromAddress(row?.emailFromOverride);
+  const transport = row?.emailTransport === "smtp" ? "smtp" : "ses";
+
+  if (transport === "smtp") {
+    if (!row) {
+      throw new Error("SMTP が未設定です（管理画面のメール設定を確認してください）");
+    }
+    const pass = await resolveSmtpAuth(row);
+    const transporter = nodemailer.createTransport({
+      host: row.smtpHost!.trim(),
+      port: row.smtpPort ?? 587,
+      secure: row.smtpSecure === true,
+      auth: { user: row.smtpUser!.trim(), pass },
+    });
+    await transporter.sendMail({
+      from,
+      to: payload.to,
+      subject: payload.subject,
+      text: payload.text,
+    });
+    console.log(`Email sent via SMTP to ${payload.to}`);
+    return;
+  }
+
+  await sendViaSes(from, payload);
+}
+
+export type MailSession = {
+  send: (payload: MailPayload) => Promise<void>;
+  close: () => Promise<void>;
+};
+
+/** 一斉送信用。SMTP は接続を再利用する。 */
+export async function createMailSession(): Promise<MailSession> {
+  const row = await loadSettingsRow();
+  const from = resolveBulkFromAddress(row?.bulkEmailFromOverride, row?.emailFromOverride);
+  const transport = row?.emailTransport === "smtp" ? "smtp" : "ses";
+
+  if (transport === "smtp") {
+    if (!row) {
+      throw new Error("SMTP が未設定です（管理画面のメール設定を確認してください）");
+    }
+    const pass = await resolveSmtpAuth(row);
+    const transporter = nodemailer.createTransport({
+      pool: true,
+      maxConnections: 1,
+      maxMessages: Infinity,
+      host: row.smtpHost!.trim(),
+      port: row.smtpPort ?? 587,
+      secure: row.smtpSecure === true,
+      auth: { user: row.smtpUser!.trim(), pass },
+    });
+    return {
+      send: async (payload) => {
+        await transporter.sendMail({
+          from,
+          to: payload.to,
+          subject: payload.subject,
+          text: payload.text,
+        });
+        console.log(`Email sent via SMTP to ${payload.to}`);
+      },
+      close: async () => {
+        transporter.close();
+      },
+    };
+  }
+
+  return {
+    send: async (payload) => {
+      await sendViaSes(from, payload);
+    },
+    close: async () => undefined,
+  };
 }
 
 function resolveFrontendBaseUrl(): string {

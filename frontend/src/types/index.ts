@@ -434,6 +434,65 @@ export interface PaginatedDealsResponse {
   totalPages: number;
 }
 
+export type BulkEmailCampaignStatus = 'sending' | 'completed' | 'partial' | 'failed';
+export type BulkEmailRecipientStatus = 'pending' | 'sent' | 'failed' | 'skipped';
+
+export interface BulkEmailTemplate {
+  id: number;
+  name: string;
+  subject: string;
+  body: string;
+  createdById: number;
+  createdAt: string;
+  updatedAt: string;
+  createdBy?: { id: number; firstName: string; lastName: string; email: string };
+}
+
+export interface BulkEmailRecipient {
+  id: number;
+  campaignId: number;
+  contactId: number | null;
+  email: string;
+  companyName: string;
+  contactName: string;
+  locationName: string;
+  status: BulkEmailRecipientStatus | string;
+  errorMessage: string | null;
+  sentAt: string | null;
+}
+
+export interface BulkEmailRecipientCounts {
+  sent: number;
+  failed: number;
+  skipped: number;
+  pending: number;
+  total: number;
+}
+
+export interface BulkEmailCampaign {
+  id: number;
+  subject: string;
+  body: string;
+  templateId: number | null;
+  status: BulkEmailCampaignStatus | string;
+  createdById: number;
+  createdAt: string;
+  completedAt: string | null;
+  createdBy?: { id: number; firstName: string; lastName: string; email: string };
+  template?: { id: number; name: string } | null;
+  recipientCounts?: BulkEmailRecipientCounts;
+  recipients?: BulkEmailRecipient[];
+}
+
+/** GET /bulk-emails?page=… のレスポンス */
+export interface PaginatedBulkEmailCampaignsResponse {
+  items: BulkEmailCampaign[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
 export interface ContactComment {
   id: number;
   contactId: number;
@@ -674,6 +733,7 @@ export interface SavedSearch {
 export interface EmailSettings {
   emailTransport: 'ses' | 'smtp';
   emailFromOverride: string | null;
+  bulkEmailFromOverride: string | null;
   smtpHost: string | null;
   smtpPort: number;
   smtpUser: string | null;
