@@ -22,6 +22,7 @@ export const PERMISSION_CATALOG: PermissionCatalogEntry[] = [
       { code: 'settings.fields.microsoftAccount', name: 'Microsoft アカウント連携', resourceType: 'field', position: 1 },
     ],
   },
+  { code: 'calendar', name: 'カレンダー', position: 9 },
   {
     code: 'projects',
     name: 'プロジェクト',
@@ -139,7 +140,14 @@ export const PERMISSION_CATALOG: PermissionCatalogEntry[] = [
       },
       { code: 'admin.permission-sets', name: '権限設定', position: 2 },
       { code: 'admin.roles', name: 'ロール', position: 3 },
-      { code: 'admin.trackers', name: 'トラッカー', position: 4 },
+      {
+        code: 'admin.trackers',
+        name: 'トラッカー',
+        position: 4,
+        children: [
+          { code: 'admin.trackers.fields.useInCalendar', name: 'カレンダーに使用', resourceType: 'field', position: 0 },
+        ],
+      },
       {
         code: 'admin.statuses',
         name: 'ステータス',

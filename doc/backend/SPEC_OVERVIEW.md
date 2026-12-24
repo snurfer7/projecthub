@@ -36,6 +36,7 @@ PostgreSQL + Prisma で永続化し、JWT で認証する。
 | `/api/time-tree` | timeTree.ts | プロジェクト一覧・時間タブ用の軽量一括取得 |
 | `/api/admin` | admin.ts | ユーザー・tracker/status/priority/group/role・設定は管理者のみ。会社・法人区分・団体の CRUD および GET /users は認証済みユーザーで利用可能 |
 | `/api/gantt` | gantt.ts | ガント用データ（プロジェクト単位・全体） |
+| `/api/calendar` | calendar.ts | トラッカー設定に基づく全体カレンダーのチケット取得 |
 | `/api/companies` | companies.ts | 会社の CRUD・コメント・Wiki・拠点・団体紐付け（認証済みユーザーで利用可能） |
 | `/api/crm` | crm.ts | コンタクト・ Deal・Activity CRUD、コメント |
 | `/api/bulk-emails` | bulkEmails.ts | 一斉メール配信（テンプレート CRUD・配信・履歴） |

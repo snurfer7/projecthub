@@ -79,6 +79,16 @@ Base URL: `/api`（認証が必要なエンドポイントは `Authorization: Be
 
 ---
 
+## Calendar — `/api/calendar`
+
+| メソッド | パス | 概要 | 権限 |
+|----------|------|------|------|
+| GET | `/` | Query: `startDate`, `endDate`（`YYYY-MM-DD`）。指定期間と開始日〜終了日が重なるチケット、または開始・終了日が両方未設定で期日が期間内のチケットを返す。トラッカーの `useInCalendar=true` が対象。プロジェクト所属可視性と `projects.issues` use で絞り込む | `calendar` use |
+
+カレンダーからのチケット登録は提供しない。`isAdmin` は既存の一覧 API と同様にプロジェクトロール絞り込みを受けない。
+
+---
+
 ## Issues — `/api/issues`
 
 **メンバー可視性**: 所属プロジェクトのチケットのみ参照・操作可。一覧は所属プロジェクトに絞り込む。`projectId` 指定時やチケット ID 指定時に非メンバーなら **403**。**例外**: `isAdmin` は全プロジェクト可。一覧 `GET /` はロール権限 `projects.issues` use でも絞り込むが、`isAdmin` はこの絞り込みを受けない。
@@ -203,7 +213,7 @@ Base URL: `/api`（認証が必要なエンドポイントは `Authorization: Be
 | POST | `/users/:id/resend-registration-email` | 仮登録ユーザーへ登録メールを再送。仮パスワードを再生成し、メール送信成功後に `passwordHash` を更新する。`status !== 'pending'` は 400。メール送信失敗時は 502（パスワードは変更しない） | `admin.users` input |
 | PUT | `/users/:id` | ユーザー更新（`status` を含む） | 管理者 |
 | DELETE | `/users/:id` | ユーザー削除（`status === 'pending'` のユーザーのみ許可） | 管理者 |
-| GET/POST/PUT/DELETE, POST reorder | `/trackers` | トラッカー | 管理者 |
+| GET/POST/PUT/DELETE, POST reorder | `/trackers` | トラッカー。Body: `name`, `position`, **`useInCalendar`**（boolean、既定 false）。`useInCalendar` の指定・変更は `admin.trackers.fields.useInCalendar` input | `admin.trackers` use / input |
 | GET/POST/PUT/DELETE, POST reorder | `/statuses` | チケットステータス。Body: `name`, **`isClosed`**（終了フラグ・boolean）, `position`。`isClosed` の指定・変更は `admin.statuses.fields.isClosed` input | `admin.statuses` use / input |
 | GET/POST/PUT/DELETE, POST reorder | `/priorities` | 優先度 | 管理者 |
 | GET/GET:id/POST/PUT/DELETE | `/groups` | グループ（`permissionSetId` 割当可。親子多対多） | `admin.groups` |

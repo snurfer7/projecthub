@@ -360,10 +360,11 @@ model RoleStatus {
 }
 
 model Tracker {
-  id       Int     @id @default(autoincrement())
-  name     String  @unique
-  position Int     @default(0)
-  issues   Issue[]
+  id            Int     @id @default(autoincrement())
+  name          String  @unique
+  position      Int     @default(0)
+  useInCalendar Boolean @default(false) @map("use_in_calendar")
+  issues        Issue[]
 
   @@map("trackers")
 }

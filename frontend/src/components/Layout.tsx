@@ -7,7 +7,7 @@ import { clearCompaniesListPersistedFromHeader } from '../utils/companiesListSto
 import { clearProjectListPersistedFromHeader } from '../utils/projectListStorage';
 import {
   Menu, Database, Building2, Settings, LogOut,
-  Briefcase, ChevronDown, ChevronRight, Users, Contact, Handshake, Mail
+  Briefcase, CalendarDays, ChevronDown, ChevronRight, Users, Contact, Handshake, Mail
 } from 'lucide-react';
 
 interface Props {
@@ -32,6 +32,12 @@ interface TreeItem {
 
 // ツリー構造のメニュー定義
 const TREE_MENU: TreeItem[] = [
+  {
+    label: 'カレンダー',
+    path: '/calendar',
+    icon: CalendarDays,
+    key: 'calendar',
+  },
   {
     label: 'プロジェクト',
     path: '/projects',
@@ -61,6 +67,7 @@ const TREE_MENU: TreeItem[] = [
 ];
 
 const PERM_BY_MENU_KEY: Record<string, string> = {
+  calendar: 'calendar',
   projects: 'projects',
   company: 'companies',
   deals: 'deals',
@@ -71,6 +78,7 @@ const PERM_BY_MENU_KEY: Record<string, string> = {
   admin: 'admin',
 };
 const FLAT_MENU = [
+  { label: 'カレンダー', path: '/calendar', icon: CalendarDays, key: 'calendar' },
   { label: 'プロジェクト', path: '/projects', icon: Briefcase, key: 'projects' },
   { label: '企業', path: '/companies', icon: Building2, key: 'company' },
 ];

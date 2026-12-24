@@ -107,6 +107,8 @@ export default function Breadcrumb() {
   if (pathname === '/' || pathname === '/home') {
     // Dashboard - only show Home
     return null;
+  } else if (pathname === '/calendar') {
+    items.push({ label: 'カレンダー' });
   } else if (pathname === '/companies') {
     items.push({ label: '企業' });
   } else if (pathname === '/deals') {

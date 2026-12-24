@@ -28,6 +28,7 @@
 ## マスタ（チケット・ワークフロー）
 
 - **Tracker** — チケット種別（Bug, Feature 等）。
+- **Tracker** — トラッカーマスタ。name, position, **useInCalendar**（boolean・既定 false）。true のトラッカーを使用するチケットをカレンダー表示対象とする。
 - **IssueStatus** — ステータス（新規, 進行中, 終了 等）。**isClosed**（終了フラグ。true のとき完了扱い。カンバン列・チケットバッジ等の表示に反映）, position。RoleStatus, WorkflowTransition と関連。
 - **IssuePriority** — 優先度。
 - **Role** — プロジェクト内ロール。RoleStatus、WorkflowTransition、**RolePermission**（プロジェクト詳細権限）と関連。`isDefaultRole` はメンバー／グループ追加時のロール選択の初期値（複数可）。プロジェクト作成時の作成者には全ロールを付与する。
@@ -99,6 +100,8 @@
 | `projects.activities` | 活動履歴 | feature | `projects` |
 | `projects.issues.fields.parent` | 親チケット | field | `projects.issues` |
 | `projects.issues.fields.project` | プロジェクト | field | `projects.issues` |
+| `calendar` | カレンダー | feature / **scope=group** | （トップレベル） |
+| `admin.trackers.fields.useInCalendar` | カレンダーに使用 | field | `admin.trackers` |
 | `settings.fields.authMethod` | 認証方式 | field | `settings` |
 | `settings.fields.microsoftAccount` | Microsoft アカウント連携 | field | `settings` |
 | `admin.email-settings.fields.emailFrom` | システム通知用送信元 | field | `admin.email-settings` |

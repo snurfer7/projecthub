@@ -31,6 +31,10 @@ const STATUS_FIELD_PERMS = {
   isClosed: 'admin.statuses.fields.isClosed',
 } as const;
 
+const TRACKER_FIELD_PERMS = {
+  useInCalendar: 'admin.trackers.fields.useInCalendar',
+} as const;
+
 const GROUP_FIELD_PERMS = {
   parentIds: 'admin.groups.fields.parentGroups',
   childIds: 'admin.groups.fields.childGroups',
@@ -338,11 +342,22 @@ router.get('/trackers', requirePermission('admin.trackers', 'use'), async (_req:
 
 router.post('/trackers', requirePermission('admin.trackers', 'input'), async (req: AuthRequest, res: Response) => {
   try {
+    const denied = assertFieldPermissions(req.permissions!, req.body, TRACKER_FIELD_PERMS);
+    if (denied) {
+      res.status(403).json({ error: '権限がありません', code: denied });
+      return;
+    }
+    if (req.body.useInCalendar !== undefined && typeof req.body.useInCalendar !== 'boolean') {
+      res.status(400).json({ error: 'useInCalendar は boolean で指定してください' });
+      return;
+    }
     // place new tracker at end of list
     const max: any = await prisma.tracker.aggregate({ _max: { position: true } } as any);
     const nextPos = ((max._max?.position as number) ?? 0) + 1;
     res.status(201).json(
-      await prisma.tracker.create({ data: { name: req.body.name, position: nextPos } as any })
+      await prisma.tracker.create({
+        data: { name: req.body.name, position: nextPos, useInCalendar: req.body.useInCalendar ?? false } as any,
+      })
     );
   } catch (e) {
     res.status(500).json({ error: '作成に失敗しました' });
@@ -352,10 +367,25 @@ router.post('/trackers', requirePermission('admin.trackers', 'input'), async (re
 router.put('/trackers/:id', requirePermission('admin.trackers', 'input'), async (req: AuthRequest, res: Response) => {
   try {
     const id = Number(req.params.id);
-    const { name, position } = req.body;
+    const existing = await prisma.tracker.findUnique({ where: { id } });
+    if (!existing) {
+      res.status(404).json({ error: 'トラッカーが見つかりません' });
+      return;
+    }
+    const denied = assertFieldPermissions(req.permissions!, req.body, TRACKER_FIELD_PERMS, existing);
+    if (denied) {
+      res.status(403).json({ error: '権限がありません', code: denied });
+      return;
+    }
+    if (req.body.useInCalendar !== undefined && typeof req.body.useInCalendar !== 'boolean') {
+      res.status(400).json({ error: 'useInCalendar は boolean で指定してください' });
+      return;
+    }
+    const { name, position, useInCalendar } = req.body;
     const data: any = {};
     if (name !== undefined) data.name = name;
     if (position !== undefined) data.position = position;
+    if (useInCalendar !== undefined) data.useInCalendar = useInCalendar;
     const tracker = await prisma.tracker.update({ where: { id }, data });
     res.json(tracker);
   } catch (e) {

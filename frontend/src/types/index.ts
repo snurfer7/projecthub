@@ -257,6 +257,7 @@ export interface Tracker {
   id: number;
   name: string;
   position: number;
+  useInCalendar: boolean;
 }
 
 export interface Role {

@@ -16,6 +16,7 @@ import crmRoutes from './routes/crm';
 import bulkEmailRoutes from './routes/bulkEmails';
 import homeRoutes from './routes/home';
 import savedSearchRoutes from './routes/savedSearches';
+import calendarRoutes from './routes/calendar';
 import { errorHandler } from './middleware/error';
 import { syncPermissionCatalog } from './services/syncPermissionCatalog';
 import { resumeBulkEmailCampaigns } from './services/bulkEmailDispatch';
@@ -43,6 +44,7 @@ app.use('/api/crm', crmRoutes);
 app.use('/api/bulk-emails', bulkEmailRoutes);
 app.use('/api/home', homeRoutes);
 app.use('/api/saved-searches', savedSearchRoutes);
+app.use('/api/calendar', calendarRoutes);
 
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok' });

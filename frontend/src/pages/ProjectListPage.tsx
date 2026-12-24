@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef, FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { List, BarChart2, Kanban, Clock, ChevronRight, ChevronDown } from 'lucide-react';
+import { ChevronRight, ChevronDown } from 'lucide-react';
 import api from '../api/client';
 import {
   Project,
@@ -891,45 +891,41 @@ export default function ProjectListPage() {
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold text-slate-800">プロジェクト</h1>
 
-        <div className="inline-flex rounded-md border border-gray-300 overflow-hidden shadow-sm">
+        <div className="flex rounded-md border border-gray-300 bg-white p-0.5">
           <button
             onClick={() => setViewMode('list')}
-            className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium transition-colors ${viewMode === 'list'
+            className={`flex items-center gap-1.5 rounded px-3 py-1.5 text-sm ${viewMode === 'list'
               ? 'bg-sky-600 text-white'
-              : 'bg-white text-gray-600 hover:bg-gray-50'
+              : 'text-gray-600 hover:bg-gray-100'
               }`}
           >
-            <List size={15} />
             一覧
           </button>
           <button
             onClick={() => setViewMode('gantt')}
-            className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-l border-gray-300 transition-colors ${viewMode === 'gantt'
+            className={`flex items-center gap-1.5 rounded px-3 py-1.5 text-sm ${viewMode === 'gantt'
               ? 'bg-sky-600 text-white'
-              : 'bg-white text-gray-600 hover:bg-gray-50'
+              : 'text-gray-600 hover:bg-gray-100'
               }`}
           >
-            <BarChart2 size={15} />
             ガントチャート
           </button>
           <button
             onClick={() => setViewMode('kanban')}
-            className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-l border-gray-300 transition-colors ${viewMode === 'kanban'
+            className={`flex items-center gap-1.5 rounded px-3 py-1.5 text-sm ${viewMode === 'kanban'
               ? 'bg-sky-600 text-white'
-              : 'bg-white text-gray-600 hover:bg-gray-50'
+              : 'text-gray-600 hover:bg-gray-100'
               }`}
           >
-            <Kanban size={15} />
             カンバン
           </button>
           <button
             onClick={() => setViewMode('time')}
-            className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-l border-gray-300 transition-colors ${viewMode === 'time'
+            className={`flex items-center gap-1.5 rounded px-3 py-1.5 text-sm ${viewMode === 'time'
               ? 'bg-sky-600 text-white'
-              : 'bg-white text-gray-600 hover:bg-gray-50'
+              : 'text-gray-600 hover:bg-gray-100'
               }`}
           >
-            <Clock size={15} />
             時間
           </button>
         </div>

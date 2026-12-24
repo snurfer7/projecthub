@@ -12,6 +12,7 @@ const LoginPage = lazy(() => import('./pages/LoginPage'));
 // 認証後ページ（ルート単位で遅延読み込み）
 const HomePage = lazy(() => import('./pages/HomePage'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const CalendarPage = lazy(() => import('./pages/CalendarPage'));
 const ProjectListPage = lazy(() => import('./pages/ProjectListPage'));
 const ProjectDetailPage = lazy(() => import('./pages/ProjectDetailPage'));
 const ProjectOverview = lazy(() => import('./pages/ProjectOverview'));
@@ -86,6 +87,7 @@ function App() {
           <Route path="/no-access" element={<NoAccessPage onLogout={logout} />} />
           <Route path="/home" element={<PermissionRoute code="home" permissions={user.permissions}><HomePage /></PermissionRoute>} />
           <Route path="/dashboard" element={<PermissionRoute code="dashboard" permissions={user.permissions}><DashboardPage /></PermissionRoute>} />
+          <Route path="/calendar" element={<PermissionRoute code="calendar" permissions={user.permissions}><CalendarPage user={user} /></PermissionRoute>} />
           <Route path="/projects" element={<PermissionRoute code="projects" permissions={user.permissions}><ProjectListPage /></PermissionRoute>} />
           <Route path="/projects/:projectId" element={<PermissionRoute code="projects" permissions={user.permissions}><ProjectDetailPage /></PermissionRoute>}>
             <Route index element={<ProjectOverview />} />

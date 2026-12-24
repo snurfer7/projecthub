@@ -41,7 +41,8 @@
 
 ## チケット
 
-- **Tracker**, **IssuePriority** — マスタ（id, name, position 等）。
+- **Tracker** — トラッカーマスタ（id, name, position, **useInCalendar**）。`useInCalendar` が true のトラッカーを使うチケットを全体カレンダーの表示対象とする。
+- **IssuePriority** — マスタ（id, name, position）。
 - **IssueStatus** — マスタ（id, name, **isClosed**（終了フラグ）, position）。
 - **Role** — id, name, position, isDefaultRole（メンバー追加時のロール選択初期値・複数可）, statuses, transitions, permissions（プロジェクト詳細の RolePermission）。
 - **Issue** — id, projectId, trackerId, statusId, priorityId, authorId, **assignees**（`{ id, firstName, lastName }[]`・担当ユーザー複数）, assignedToGroupId, subject, description, parentId（親チケット）, startDate, endDate（終了日時）, dueDate（期日）, estimatedHours（0 以上・**0.5 刻み**の数値）, doneRatio, createdAt, updatedAt, project, tracker, status, priority, author, assignedToGroup, parent（`{ id, subject }`）, children（子の要約配列または `_count.children`）, comments, attachments, timeEntries, relationsFrom, relationsTo, _count。後方互換で `assignedTo` / `assignedToId` は `assignees` の先頭。子を持つ場合 `startDate` / `endDate` / `status`（statusId）は子孫から集約した表示値（ステータスは position 最小）。`project` は `GET /` 応答では `company: { id, name } | null` を含む場合がある（一覧・カンバン・時間表示での「企業名 / プロジェクト名」形式表示用）。作成・更新 Body は **`assignedToIds: number[]`**（担当ユーザーの同期）と `assignedToGroupId`。**ガント API**（`GET /gantt/project/:id`・`GET /gantt/all`）のチケットには **`actualHours`**（当該チケットの時間記録 `hours` 合計。記録なしは `0`）を含む。
@@ -78,6 +79,7 @@
 - **HolidaySettings（API 応答）** — GET `/admin/settings/holidays`: `holidayWeekdays`（number[]、0=日〜6=土）, `holidays`（HolidayDateEntry[]）, `workdays`（HolidayDateEntry[]）。
 - **AdminNotificationSettings（API 応答）** — GET `/admin/settings/notifications`: `defaultChannel`（NotificationChannel）。
 - **WorkCalendarSettings（API 応答）** — GET `/settings/calendar`: 時間設定（startTime, endTime, managementTimes, conversionTimes）＋休日設定（holidayWeekdays, holidays, workdays）。ガント等の参照専用。
+- **CalendarIssue** — `GET /calendar` の応答要素。Issue の id, projectId, trackerId, subject, startDate, endDate, dueDate, project, tracker, status 等、カレンダー表示に必要な項目。カレンダーでは開始日〜終了日を表示期間とし、両方未設定の場合は期日を表示日とする。
 
 ## 注意
 

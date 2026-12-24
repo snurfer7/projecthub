@@ -59,6 +59,7 @@ export default function AdminPage({ user }: Props) {
   const [editingMasterId, setEditingMasterId] = useState<number | null>(null);
   const [masterName, setMasterName] = useState('');
   const [masterIsClosed, setMasterIsClosed] = useState(false);
+  const [masterUseInCalendar, setMasterUseInCalendar] = useState(false);
   const [masterError, setMasterError] = useState('');
   const [masterStatusIds, setMasterStatusIds] = useState<number[]>([]);
   const [masterTransitions, setMasterTransitions] = useState<Set<string>>(new Set());
@@ -445,6 +446,7 @@ export default function AdminPage({ user }: Props) {
     setEditingMasterId(null);
     setMasterName('');
     setMasterIsClosed(false);
+    setMasterUseInCalendar(false);
     setMasterError('');
     setMasterStatusIds([]);
     setMasterTransitions(new Set());
@@ -458,6 +460,7 @@ export default function AdminPage({ user }: Props) {
     setEditingMasterId(item.id);
     setMasterName(item.name);
     setMasterIsClosed(type === 'statuses' ? !!item.isClosed : false);
+    setMasterUseInCalendar(type === 'trackers' ? !!item.useInCalendar : false);
     setMasterError('');
     if (type === 'roles' && item.statuses) {
       setMasterStatusIds(item.statuses.map((s: any) => s.statusId));
@@ -491,6 +494,7 @@ export default function AdminPage({ user }: Props) {
     setEditingMasterId(null);
     setMasterError('');
     setMasterIsClosed(false);
+    setMasterUseInCalendar(false);
     setMasterStatusIds([]);
     setMasterTransitions(new Set());
     setMasterIsDefaultRole(false);
@@ -505,6 +509,9 @@ export default function AdminPage({ user }: Props) {
       const data: any = { name: masterName };
       if (masterType === 'statuses' && canInputField('admin.statuses.fields.isClosed')) {
         data.isClosed = masterIsClosed;
+      }
+      if (masterType === 'trackers' && canInputField('admin.trackers.fields.useInCalendar')) {
+        data.useInCalendar = masterUseInCalendar;
       }
       if (masterType === 'roles') {
         data.statusIds = masterStatusIds;
@@ -1307,6 +1314,9 @@ export default function AdminPage({ user }: Props) {
                         <GripVertical className="w-4 h-4" />
                       </div>
                       <span>{item.name}</span>
+                      {tab === 'trackers' && item.useInCalendar && (
+                        <span className="text-xs text-sky-700 bg-sky-50 px-2 py-0.5 rounded">カレンダー</span>
+                      )}
                       {tab === 'statuses' && item.isClosed && (
                         <span className="text-xs text-gray-400">(終了)</span>
                       )}
@@ -1637,6 +1647,22 @@ export default function AdminPage({ user }: Props) {
                 <span className="text-sm font-medium text-gray-700">終了</span>
               </label>
               <p className="text-xs text-gray-500 mt-1 ml-6">オンにすると完了扱いのステータスになります（カンバン列・チケット表示に反映）。</p>
+            </div>
+          )}
+
+          {masterType === 'trackers' && (
+            <div className="mb-4">
+              <label className={`flex items-center gap-2 ${canInputField('admin.trackers.fields.useInCalendar') ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'}`}>
+                <input
+                  type="checkbox"
+                  checked={masterUseInCalendar}
+                  onChange={(e) => setMasterUseInCalendar(e.target.checked)}
+                  disabled={!canInputField('admin.trackers.fields.useInCalendar')}
+                  className="rounded border-gray-300 text-sky-600 focus:ring-sky-500"
+                />
+                <span className="text-sm font-medium text-gray-700">カレンダーに使用</span>
+              </label>
+              <p className="text-xs text-gray-500 mt-1 ml-6">オンにすると、このトラッカーを使用するチケットがカレンダーに表示されます。</p>
             </div>
           )}
 
