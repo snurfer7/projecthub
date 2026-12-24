@@ -293,6 +293,8 @@ Base URL: `/api`（認証が必要なエンドポイントは `Authorization: Be
 | GET | `/project/:projectId` | 指定プロジェクトのガント用データ（メンバー必須）。チケットに `parentId` を含み、親の開始・終了・ステータスは子孫から集約。`startDate` / `endDate` / `dueDate` がすべて未設定のチケットも含む。各チケットに `actualHours`（当該チケットの `TimeEntry.hours` 合計。記録なしは `0`）を付与。`project` に **`totalEstimatedHours`**（全チケットの予定工数合計）と **`totalActualHours`**（全時間記録の合計）を付与（Query のチケット絞り込みに依存しない）。Query（任意・複数はカンマ区切りまたは配列）: `trackerId` / `trackerIds`, `statusId` / `statusIds`, `assignedToId` / `assignedToIds`, `assignedToGroupId` / `assignedToGroupIds`。担当者条件は `GET /api/issues` と同様にユーザー担当と担当グループを **OR** |
 | GET | `/all` | 所属かつ有効（`active`）プロジェクトのガント用データ（同上。日付未設定チケットも含む）。`projects` は `id`, `name`, `status`, `dueDate`, `parentId`, `companyId`, `company: { id, name }`, `relatedCompanies`, **`totalEstimatedHours`**, **`totalActualHours`** を含む（ガントのプロジェクト行表示用。工数合計はチケット絞り込み Query に依存しない）。Query は `/project/:projectId` と同じ（トラッカー／ステータス／担当者）。担当者条件はユーザー担当と担当グループを **OR** |
 
+`statusId` / `statusIds` を指定した場合、ステータス条件は親子集約後の表示ステータスにも適用する。条件外の集約ステータスになった親・祖先チケットは応答に含めない。
+
 権限: `/project/:projectId` は `projects` use ＋ 当該プロジェクトの `projects.gantt` use。`/all` は `projects` use（返却プロジェクトは `projects.gantt` use のあるものに限定）。
 
 ガントの曜日・個別休日の表示および予定工数からの終了日算出は、下記 **Settings（カレンダー）** の休日設定を参照する（営業日のみ進める。判定優先度は `/admin/settings/holidays` と同じ）。

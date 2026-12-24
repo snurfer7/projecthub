@@ -51,6 +51,8 @@
 | `/settings` | SettingsPage | 設定（パスワード・**ヘッダーメニュー・遷移先**・**認証方式**・**Microsoft アカウント連携**・**通知**）。表示: `settings` canUse。認証方式: `settings.fields.authMethod` canInput。Microsoft 連携: `settings.fields.microsoftAccount` canInput。通知の配信先・イベント種別は `settings` canUse で編集可（個別 field 権限は無い）。イベント種別は対応機能の canUse が無いグループを非表示（チケット・プロジェクト=`projects`、商談=`companies.deals` または `deals`、活動=`companies.activities`）。`authMethod === 'sso'` のときはパスワード変更 UI を非表示。`user.status === 'pending'` の場合は遷移不可。**ヘッダーメニュー・遷移先**は同一セクション: メニュー表示（プロジェクト／企業）のチェックに応じ、ログイン後遷移先（ホーム／プロジェクト／企業）をラジオのリストで選択。プロジェクト選択時は一覧／ガントチャート／カンバン／時間も選択可能（`landingPage`=`projects`/`gantt`/`kanban`/`time`）。非表示にしたメニューに対応する遷移先は選択不可（選択中ならホームへ戻す）。保存はメニュー表示と遷移先をまとめて更新 |
 | `/admin` | AdminPage | 管理（ユーザー・トラッカー・ステータス・優先度・グループ・**権限設定**・ロール・会社・法人区分・団体・**メール設定**（SES / SMTP、システム通知用送信元と一斉配信用送信元、テスト送信。ローカル既定は Mailpit SMTP。送信元入力は `admin.email-settings.fields.emailFrom` / `admin.email-settings.fields.bulkEmailFrom` canInput）・時間設定・**休日設定**・**通知設定**等） |
 
+プロジェクト一覧のガントでチケットステータスを指定した場合、親子集約後の表示ステータスも条件判定の対象とする。条件外ステータスになった親・祖先行は表示しない。
+
 ### その他
 
 | パス | 動作 |

@@ -60,7 +60,7 @@ async function loadProjectHourTotals(projectIds: number[]) {
   return totals;
 }
 
-async function loadGanttIssues(where: Record<string, unknown>) {
+async function loadGanttIssues(where: Record<string, unknown>, statusFilterIds: number[] = []) {
   const issues = await prisma.issue.findMany({
     where,
     include: issueInclude,
@@ -138,7 +138,7 @@ async function loadGanttIssues(where: Record<string, unknown>) {
       .map((row) => [row.issueId, row._sum.hours ?? 0])
   );
 
-  return resultIssueIds
+  const result = resultIssueIds
     .map((id) => byId.get(id)!)
     .filter(Boolean)
     .map((issue) => {
@@ -164,6 +164,10 @@ async function loadGanttIssues(where: Record<string, unknown>) {
       const bStart = b.startDate ? new Date(b.startDate).getTime() : 0;
       return aStart - bStart;
     });
+
+  if (statusFilterIds.length === 0) return result;
+  const statusFilterIdSet = new Set(statusFilterIds);
+  return result.filter((issue) => statusFilterIdSet.has(issue.statusId));
 }
 
 router.use(authenticateToken);
@@ -197,7 +201,7 @@ router.get(
       if (filterStatusIds.length > 0) where.statusId = { in: filterStatusIds };
 
       const [issues, hourTotals] = await Promise.all([
-        loadGanttIssues(where),
+        loadGanttIssues(where, filterStatusIds),
         loadProjectHourTotals([projectId]),
       ]);
       const hours = hourTotals.get(projectId) ?? { totalEstimatedHours: 0, totalActualHours: 0 };
@@ -253,7 +257,7 @@ router.get('/all', requirePermission('projects', 'use'), async (req: AuthRequest
     if (filterStatusIds.length > 0) where.statusId = { in: filterStatusIds };
 
     const [issues, hourTotals] = await Promise.all([
-      projectIds.length === 0 ? Promise.resolve([]) : loadGanttIssues(where),
+      projectIds.length === 0 ? Promise.resolve([]) : loadGanttIssues(where, filterStatusIds),
       loadProjectHourTotals(projectIds),
     ]);
     // 工数合計はチケットの絞り込み条件に依存しない
