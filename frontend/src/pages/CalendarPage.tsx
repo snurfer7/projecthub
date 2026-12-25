@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import api from '../api/client';
-import { Issue, User } from '../types';
+import { Issue, User, WorkCalendarSettings } from '../types';
 import IssueDetailModal from '../components/IssueDetailModal';
 import { IssueFormModal } from '../components/IssueForm';
+import { isNonWorkingDay } from '../utils/holidayCalendar';
 
 type ViewMode = 'month' | 'week' | 'day';
 
@@ -30,6 +31,15 @@ function dateKey(date: Date): string {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+function dateSettingName(date: Date, settings: WorkCalendarSettings | null): { name: string; className: string } | null {
+  const key = dateKey(date);
+  const workday = settings?.workdays.find((entry) => entry.date === key);
+  if (workday) return { name: workday.name, className: 'text-emerald-700' };
+  const holiday = settings?.holidays.find((entry) => entry.date === key);
+  if (holiday) return { name: holiday.name, className: 'text-rose-700' };
+  return null;
 }
 
 function parseIssueDate(value?: string | null, preserveDatePart = false): Date | null {
@@ -106,11 +116,13 @@ export default function CalendarPage({ user }: { user: User }) {
   const [view, setView] = useState<ViewMode>('month');
   const [anchor, setAnchor] = useState(() => startOfDay(new Date()));
   const [issues, setIssues] = useState<Issue[]>([]);
+  const [calendarSettings, setCalendarSettings] = useState<WorkCalendarSettings | null>(null);
   const [selectedIssueId, setSelectedIssueId] = useState<number | null>(null);
   const [editingIssueId, setEditingIssueId] = useState<number | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [calendarSettingsError, setCalendarSettingsError] = useState('');
   const [toolbarHeight, setToolbarHeight] = useState(0);
   const calendarPageRef = useRef<HTMLElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
@@ -128,6 +140,19 @@ export default function CalendarPage({ user }: { user: User }) {
     const observer = new ResizeObserver(updateHeight);
     observer.observe(toolbar);
     return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    api.get<WorkCalendarSettings>('/settings/calendar')
+      .then((response) => {
+        if (active) setCalendarSettings(response.data);
+      })
+      .catch((requestError) => {
+        console.error('Failed to fetch calendar holiday settings:', requestError);
+        if (active) setCalendarSettingsError('休日設定を取得できませんでした。');
+      });
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {
@@ -249,9 +274,13 @@ export default function CalendarPage({ user }: { user: User }) {
                 className={[
                   'min-w-0 border-r border-gray-200',
                   column === 6 ? 'border-r-0' : '',
-                  date.getFullYear() !== month.getFullYear() || date.getMonth() !== month.getMonth() ? 'bg-gray-50' : '',
-                  (column === 0 || column === 6) ? 'bg-rose-50/40' : '',
-                  dateKey(date) === todayKey ? 'bg-sky-50' : '',
+                  isNonWorkingDay(date, calendarSettings)
+                    ? 'bg-rose-50/40'
+                    : dateKey(date) === todayKey
+                      ? 'bg-sky-50'
+                      : date.getFullYear() !== month.getFullYear() || date.getMonth() !== month.getMonth()
+                        ? 'bg-gray-50'
+                        : '',
                 ].filter(Boolean).join(' ')}
               >
               </div>
@@ -262,11 +291,17 @@ export default function CalendarPage({ user }: { user: User }) {
           <div className="grid grid-cols-7">
             {weekDates.map((date) => {
               const key = dateKey(date);
+              const dateSetting = dateSettingName(date, calendarSettings);
               return (
-                <div key={key} className="min-w-0 px-1.5 py-1">
-                  <span className={`inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-xs ${key === todayKey ? 'bg-sky-600 font-semibold text-white' : 'text-gray-700'}`}>
+                <div key={key} className="flex min-w-0 items-center gap-1 px-1.5 py-1">
+                  <span className={`inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full px-1 text-xs ${key === todayKey ? 'bg-sky-600 font-semibold text-white' : 'text-gray-700'}`}>
                     {date.getDate()}
                   </span>
+                  {dateSetting && (
+                    <span className={`min-w-0 truncate text-[10px] ${dateSetting.className}`} title={dateSetting.name}>
+                      {dateSetting.name}
+                    </span>
+                  )}
                 </div>
               );
             })}
@@ -308,7 +343,7 @@ export default function CalendarPage({ user }: { user: User }) {
           {WEEKDAYS.map((weekday, index) => (
             <div
               key={weekday}
-              className={`px-2 py-2 text-center text-xs font-medium ${index === 0 || index === 6 ? 'text-rose-600' : 'text-gray-600'}`}
+              className={`px-2 py-2 text-center text-xs font-medium ${(calendarSettings?.holidayWeekdays ?? [0, 6]).includes(index) ? 'text-rose-600' : 'text-gray-600'}`}
             >
               {weekday}
             </div>
@@ -416,6 +451,11 @@ export default function CalendarPage({ user }: { user: User }) {
           {error}
         </div>
       )}
+      {calendarSettingsError && (
+        <div role="alert" className="mb-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+          {calendarSettingsError}
+        </div>
+      )}
       {loading && (
         <div className="mb-2 text-sm text-gray-500">読み込み中...</div>
       )}
@@ -433,7 +473,7 @@ export default function CalendarPage({ user }: { user: User }) {
                   {WEEKDAYS.map((weekday, index) => (
                     <div
                       key={weekday}
-                      className={`px-2 py-2 text-center text-xs font-medium ${index === 0 || index === 6 ? 'text-rose-600' : 'text-gray-600'}`}
+                      className={`px-2 py-2 text-center text-xs font-medium ${(calendarSettings?.holidayWeekdays ?? [0, 6]).includes(index) ? 'text-rose-600' : 'text-gray-600'}`}
                     >
                       {weekday}
                     </div>
@@ -443,21 +483,28 @@ export default function CalendarPage({ user }: { user: User }) {
               <div className={view === 'day' ? 'grid grid-cols-1' : 'grid grid-cols-7'}>
                 {dates.map((date, index) => {
                   const key = dateKey(date);
+                  const dateSetting = dateSettingName(date, calendarSettings);
                   return (
                     <div
                       key={key}
                       className={[
                         'min-w-0 border-b border-r border-gray-200 p-1.5',
                         'min-h-[28rem]',
-                        view !== 'day' && (index % 7 === 0 || index % 7 === 6) ? 'bg-rose-50/40' : '',
-                        key === todayKey ? 'bg-sky-50' : '',
+                        isNonWorkingDay(date, calendarSettings) ? 'bg-rose-50/40' : key === todayKey ? 'bg-sky-50' : '',
                         view !== 'day' && index % 7 === 6 ? 'border-r-0' : '',
                       ].filter(Boolean).join(' ')}
                     >
-                      <div className="flex items-center justify-between">
-                        <span className={`inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-xs ${key === todayKey ? 'bg-sky-600 font-semibold text-white' : 'text-gray-700'}`}>
-                          {view === 'day' ? dayLabel(date) : date.getDate()}
-                        </span>
+                      <div className="flex min-w-0 items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-1">
+                          <span className={`inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full px-1 text-xs ${key === todayKey ? 'bg-sky-600 font-semibold text-white' : 'text-gray-700'}`}>
+                            {view === 'day' ? dayLabel(date) : date.getDate()}
+                          </span>
+                          {dateSetting && (
+                            <span className={`min-w-0 truncate text-xs ${dateSetting.className}`} title={dateSetting.name}>
+                              {dateSetting.name}
+                            </span>
+                          )}
+                        </div>
                         {view === 'day' && <span className="text-sm text-gray-500">{WEEKDAYS[date.getDay()]}曜日</span>}
                       </div>
                       {renderEvents(date)}
